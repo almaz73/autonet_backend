@@ -14,19 +14,22 @@ import router_ssr from "./src/routers/router_ssr.js";
 import router_buyout from "./src/routers/router_buyout.js";
 import router_history from "./src/routers/router_history.js";
 import router_parsing from "./src/parsing/router_parsing.js";
+import router_geo from "./src/routers/router_geo.js";
 import router_bigben from "./src/routers/router_bigben.js";
 import {statisticsReady} from "./src/clientBaza/history/statisticsDb.js";
 import router_feed from "./src/routers/router_feed.js";
 import {generationPagesForPromo} from "./src/clientBaza/promo/generationPagesForPromo.js";
 import Controllers from "./src/xml_import/Controllers.js";
 import {routerAdminJs, adminJs, adminLoginRateLimit} from './src/admin/in_admin.options.js'
+import {getCityByIP} from './geoLite2/getCityByIP.js'
+import {refreshManifest} from './src/constants.js'
 
 const app = express()
 const isProduction = process.env.NODE_ENV === 'production'
 
 // Роутеры проекта созданы через new Router() (это отдельные Express-приложения),
 // поэтому X-Powered-By отключаем у каждого из них, а не только у основного app
-for (const subApp of [router, routerAuth, routerPromo, routerArticles, router_bd, router_ssr, router_buyout, router_history, router_parsing, router_bigben, router_feed, routerAdminJs]) {
+for (const subApp of [router, routerAuth, routerPromo, routerArticles, router_bd, router_ssr, router_buyout, router_history, router_parsing, router_geo, router_bigben, router_feed, routerAdminJs]) {
     subApp?.disable?.('x-powered-by')
 }
 
@@ -94,6 +97,29 @@ if (trustProxy) {
 const adminRootPath = adminJs.options.rootPath
 app.use(adminRootPath, adminLoginRateLimit) // ограничение попыток входа
 app.use(adminRootPath, routerAdminJs); //Подключение админки
+
+// после билда фронта меняются хеши ассетов — держим ссылки в SSR-страницах актуальными
+app.use((req, res, next) => {
+    refreshManifest()
+    next()
+})
+
+// город посетителя по IP (GeoLite2): пока только пишем в консоль.
+// API, админку и статику не логируем, чтобы не засорять вывод
+const GEO_ASSET_EXT = /\.(?:js|mjs|css|map|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|otf|eot|mp4|webm|mov|xml|txt|json)$/i
+app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next()
+    if (!req.accepts('html')) return next()
+    if (req.path.startsWith('/api') || req.path.startsWith(adminRootPath)) return next()
+    if (GEO_ASSET_EXT.test(req.path)) return next()
+
+    const city = getCityByIP(req.ip)
+    if (city) {
+        const name = city.cityRu || city.cityEn || 'не определён'
+        console.log(`[geo] ${req.ip} → ${name}${city.country ? ' (' + city.country + ')' : ''}`)
+    }
+    next()
+})
 
 const PORT = process.env.PORT || 3000; // Passenger передаёт порт через PORT
 // по умолчанию слушаем только localhost: снаружи сайт должен быть доступен через nginx/Apache с HTTPS.
@@ -209,6 +235,7 @@ app.use('/api', (req, res, next) => {
 app.use('/api/auth', routerAuth)
 // парсинг монтируем до остальных /api-роутеров: нижестоящие навешивают JWT на весь /api
 app.use('/api', router_parsing) // приём объявлений от расширения-парсера, защита секретом в заголовке
+app.use('/api', router_geo) // город посетителя по IP для автовыбора города на фронте
 app.use('/api', router)
 app.use('/api', router_buyout); // интеграция с внутренним сайтом/ отправка на оценку
 app.use('/api', routerPromo)

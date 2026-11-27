@@ -1,11 +1,8 @@
 // генерируем страницы для страниц промоакций
 
 import NodeCache from "node-cache";
-import fs from "fs";
-import path from "path";
-import {fileURLToPath} from "url";
 import * as promoDAO from "./promoDAO.js";
-import {set_manifest} from '../../constants.js';
+import {refreshManifest} from '../../constants.js';
 
 export async function getMainBanners(req, res) {
     try {
@@ -34,18 +31,6 @@ export async function getActiveBanners(req, res) {
 }
 
 
-let manifest
-try {
-    manifest = JSON.parse( // чтобы обновленные ссылки сообщить шаблонизатору
-        fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../../front/.vite/manifest.json'), 'utf-8')
-    )
-    set_manifest(manifest)
-} catch (e) {
-    console.log('динамические страницы акций не будут работать, нет файла манифеста = ')
-}
-
-
-
 const myPromoCache = new NodeCache({stdTTL: 1000000}) // 1000000 секунд
 
 export function clearPromoCache() {
@@ -54,6 +39,7 @@ export function clearPromoCache() {
 }
 
 export async function generationPagesForPromo(res, url) {
+    const manifest = refreshManifest() // ссылки на ассеты меняются после каждого билда
     let code = url.split('/')[2]
     let isEditor = url.split('/')[3]
 

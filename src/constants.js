@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import * as os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
@@ -75,6 +76,21 @@ export {transliterate} from './shared/transliterate.js'
 export let manifest_links = {}
 export function set_manifest(val) {
     manifest_links = val
+}
+
+// хеши ассетов меняются после каждого билда, поэтому манифест перечитываем при изменении файла
+const MANIFEST_PATH = path.join(FRONT_DIR, '.vite/manifest.json')
+let manifestMtime = -1
+export function refreshManifest() {
+    try {
+        const {mtimeMs} = fs.statSync(MANIFEST_PATH)
+        if (mtimeMs === manifestMtime) return manifest_links
+        manifest_links = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf-8'))
+        manifestMtime = mtimeMs
+    } catch (error) {
+        console.error('Vite manifest:', error.message)
+    }
+    return manifest_links
 }
 
 export const RussianBrandsRus = ['ВАЗ (LADA)', 'ЗАЗ', 'УАЗ', 'ИЖ', 'Богдан', 'ГАЗ', 'Атом', 'Москвич', 'ЛуАЗ', 'ВИС', 'ЗиС']
