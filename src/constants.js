@@ -1,7 +1,7 @@
 import * as os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
-export const Version = 'ver.3.552 - личная комната, письмо разработчикам'
+export const Version = 'ver.3.554 - переключение города, при перехоже на страницу города'
 
 export const isLocal = os.platform() === 'win32'
 export const devMode = false // для тестирования

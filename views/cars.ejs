@@ -48,7 +48,7 @@
         window.__carsSSR = <%- carsSSRJson %>;
     </script>
 </head>
-<body>
+<body<% if (ssr_cityName) { %> class="city-locked"<% } %>>
 
 <%- include('partials/verbox') %>
 <%- include('partials/ya_metrica') %>
