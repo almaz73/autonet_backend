@@ -17,6 +17,7 @@ import {uploadNewsPhoto} from './news-photo-action.js'
 import {uploadDocumentFile} from './document-upload-action.js'
 import {syncDocuments, removeDocumentFile} from '../clientBaza/documents/documentFiles.js'
 import {removeNewsPhoto} from '../clientBaza/news/newsPhoto.js'
+import {getGeoDbStatus, updateGeoDb} from '../../geoLite2/geoDb.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -24,6 +25,8 @@ const componentLoader = new ComponentLoader()
 componentLoader.override('SidebarBranding', path.join(__dirname, 'site-logo.jsx'))
 // подсветка только что отредактированной акции в списке
 componentLoader.override('RecordsTable', path.join(__dirname, 'promo-list-table.jsx'))
+// служебные страницы (GeoLite2-City) показываем в меню только суперадмину
+componentLoader.override('SidebarPages', path.join(__dirname, 'sidebar-pages.jsx'))
 
 const Components = {
     // абсолютный путь: относительный ломается в ESM на Windows
@@ -44,6 +47,7 @@ const Components = {
     DocumentEdit: componentLoader.add('DocumentEdit', path.join(__dirname, 'document-edit.jsx')),
     DocumentLink: componentLoader.add('DocumentLink', path.join(__dirname, 'document-link.jsx')),
     DocumentSize: componentLoader.add('DocumentSize', path.join(__dirname, 'document-size.jsx')),
+    GeoLite2Page: componentLoader.add('GeoLite2Page', path.join(__dirname, 'geolite2-page.jsx')),
 }
 
 // при старте подтягиваем новые файлы из st/upload, чтобы они сразу были в админке
@@ -164,6 +168,24 @@ const afterPromoChange = (action) => async (response, request, context) => {
     clearPromoCache()
     return logChange('promo', action)(response, request, context)
 };
+
+// раздел GeoLite2-City: статус базы для определения города и её обновление из GitHub
+const geoLite2Page = async (request, response, context) => {
+    if (roleOf(context) !== 'superadmin') {
+        return {ok: false, forbidden: true, message: 'Раздел доступен только суперадминистратору'}
+    }
+    // AdminJS приводит метод запроса к нижнему регистру
+    if (String(request.method).toUpperCase() === 'POST') {
+        try {
+            const reloaded = await updateGeoDb()
+            return {ok: true, reloaded, ...(await getGeoDbStatus())}
+        } catch (error) {
+            console.error('GeoLite2: обновление базы не удалось:', error)
+            return {ok: false, message: error.message}
+        }
+    }
+    return {ok: true, ...(await getGeoDbStatus())}
+}
 
 
 AdminJS.registerAdapter({Database, Resource})
@@ -733,6 +755,13 @@ export const adminJs = new AdminJS({
     rootPath: '/administrator',
     loginPath: '/administrator/login',
     logoutPath: '/administrator/logout',
+    pages: {
+        geoLite2: {
+            component: Components.GeoLite2Page,
+            icon: 'Globe',
+            handler: geoLite2Page,
+        },
+    },
     branding: {
         logo: '/st/logo_21.svg',
         companyName: 'Автосеть.РФ',
@@ -747,6 +776,9 @@ export const adminJs = new AdminJS({
         availableLanguages: ['ru'],
         translations: {
             ru: { // или 'en'
+                pages: {
+                    geoLite2: 'GeoLite2-City',
+                },
                 actions: {
                     new: 'Создать',
                     edit: 'Редактировать',
@@ -767,8 +799,7 @@ export const adminJs = new AdminJS({
                 },
                 labels: {
                     loginWelcome: 'Добро пожаловать в панель управления',
-                    pages: 'Страницы',
-                    selectedRecords: 'Выбрано ({{count}})',
+                    pages: 'Страницы',                    selectedRecords: 'Выбрано ({{count}})',
                     // Перевод названий ваших таблиц/моделей
                     Admins: 'Администраторы',
                     clientEmails: 'Соглашения',

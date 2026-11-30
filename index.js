@@ -83,6 +83,7 @@ app.use(helmet({
     referrerPolicy: {policy: 'strict-origin-when-cross-origin'},
     // HSTS включаем только на сервере с HTTPS
     hsts: isProduction ? {maxAge: 15552000, includeSubDomains: false, preload: false} : false,
+
 }))
 
 // за nginx/Apache/Passenger: нужно для secure-cookie админки и корректного IP в лимитере входа.

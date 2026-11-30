@@ -62,8 +62,10 @@ async function processXmlData(parsedData, db) {
             ? parsedData.catalog.cars.car
             : [parsedData.catalog.cars.car];
 
-        carsCount = await insertCars(cars, db);
+        // справочник секций нужен до вставки авто: у части карточек нет тегов Марка/Модель,
+        // их берём из секции
         await processSections(db)
+        carsCount = await insertCars(cars, db);
     }
 
     if (!carsCount) throw new Error(`В XML не найдено автомобилей (секций: ${sectionsCount})`);
@@ -207,6 +209,15 @@ async function insertCars(cars, db) {
     let insertedCount = 0;
     for (const car of cars) {
         try {
+            const {brand, model} = await resolveBrandModel(car, db)
+            if (!brand || !model) {
+                // без марки и модели у карточки получается адрес /cars///... и в каталоге она не открывается
+                const name = extractValue(car, ['Наименование', 'name', 'title']) || 'без названия'
+                const section = extractValue(car, ['section', 'section_id']) || '-'
+                console.warn(`Пропущено авто без марки/модели: ${name} (section=${section})`)
+                continue
+            }
+
             // Convert the car object to a JSON string to store all fields
             const carData = JSON.stringify(car);
 
@@ -224,11 +235,11 @@ async function insertCars(cars, db) {
                 );
 
                 // Insert into thestructured cars_table as well
-                await insertIntoCarsTable(car, db);
+                await insertIntoCarsTable(car, db, brand, model);
                 insertedCount++;
                 // console.log(`Inserted car: ${getCarName(car)}`);
             } else {
-                console.log(`Skipped duplicate car: ${getCarName(car)}`);
+                console.log(`Skipped duplicate car: ${extractValue(car, ['Наименование', 'name', 'title']) || brand + ' ' + model}`);
             }
         } catch (error) {
             console.error('Error inserting car:', error.message, car);
@@ -238,7 +249,33 @@ async function insertCars(cars, db) {
     return insertedCount;
 }
 
-async function insertIntoCarsTable(car, db) {
+// марка/модель из карточки; если фид их не прислал — из справочника секций (section -> родитель-бренд)
+async function resolveBrandModel(car, db) {
+    let brand = (extractValue(car, ['Марка', 'brand', 'make']) || '').trim()
+    let model = (extractValue(car, ['Модель', 'model', 'car_model']) || '').trim()
+    if (brand && model) return {brand, model}
+
+    const sectionId = extractValue(car, ['section', 'section_id'])
+    if (!sectionId) return {brand, model}
+
+    const section = await db.get(
+        'SELECT parentId, Brand, Model FROM sections_table WHERE id = ?', [sectionId]
+    )
+    if (!section) return {brand, model}
+
+    if (!model && section.Model) model = String(section.Model).trim()
+    if (!brand) {
+        if (section.Brand) brand = String(section.Brand).trim()
+        else if (section.parentId) {
+            const parent = await db.get('SELECT Brand FROM sections_table WHERE id = ?', [section.parentId])
+            if (parent?.Brand) brand = String(parent.Brand).trim()
+        }
+    }
+
+    return {brand, model}
+}
+
+async function insertIntoCarsTable(car, db, brand, model) {
     // Extract values from the car object, handling nested properties
     const id = extractValue(car, ['id', 'Id', '_id']);
     const name = extractValue(car, ['Наименование', 'name', 'title', 'model']);
@@ -257,8 +294,8 @@ async function insertIntoCarsTable(car, db) {
     const prop_address = extractValue(car, ['Адрес', 'address', 'location']);
     const prop_options = extractValue(car, ['Опции', 'options', 'complectation']);
     const prop_city = extractValue(car, ['Город', 'city', 'location_city']);
-    const prop_brand = extractValue(car, ['Марка', 'brand', 'make']);
-    const prop_model = extractValue(car, ['Модель', 'model', 'car_model']);
+    const prop_brand = brand;
+    const prop_model = model;
     const prop_VIN = extractValue(car, ['VIN', 'vin']);
 
     let images = null

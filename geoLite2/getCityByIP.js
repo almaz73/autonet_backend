@@ -8,10 +8,26 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DB_PATH = path.join(__dirname, 'GeoLite2-City.mmdb')
 
 let reader = null
-try {
-    reader = Reader.openBuffer(fs.readFileSync(DB_PATH))
-} catch (error) {
-    console.error('GeoLite2: не удалось открыть базу городов:', error.message)
+
+function loadReader() {
+    try {
+        reader = Reader.openBuffer(fs.readFileSync(DB_PATH))
+        return true
+    } catch (error) {
+        console.error('GeoLite2: не удалось открыть базу городов:', error.message)
+        return false
+    }
+}
+
+loadReader()
+
+// после замены файла базы (обновление из админки) перечитываем её в память
+export function reloadCityDb() {
+    return loadReader()
+}
+
+export function isCityDbLoaded() {
+    return reader !== null
 }
 
 // город по IP; null — локальный/неизвестный IP или база недоступна
