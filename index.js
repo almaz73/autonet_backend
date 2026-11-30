@@ -26,6 +26,9 @@ import {refreshManifest} from './src/constants.js'
 
 const app = express()
 const isProduction = process.env.NODE_ENV === 'production'
+// временный хостинг без HTTPS: ALLOW_HTTP=1 отключает принудительный https
+// (CSP upgrade-insecure-requests и HSTS), пока домен с сертификатом не подключён
+const useHttps = isProduction && !/^(1|true)$/i.test(process.env.ALLOW_HTTP || '')
 
 // Роутеры проекта созданы через new Router() (это отдельные Express-приложения),
 // поэтому X-Powered-By отключаем у каждого из них, а не только у основного app
@@ -76,15 +79,15 @@ app.use(helmet({
             'media-src': ["'self'", 'https:', 'blob:'],
             'worker-src': ["'self'", 'blob:'],
             'manifest-src': ["'self'"],
-            // на локальном http этот запрет сломал бы загрузку ресурсов
-            ...(isProduction ? {'upgrade-insecure-requests': []} : {}),
+            // принудительный https: на временном хостинге без сертификата ломает css/js
+            ...(useHttps ? {'upgrade-insecure-requests': []} : {}),
         },
     },
     // внешние картинки и карта 2ГИС не отдают CORP, при require-corp они бы перестали грузиться
     crossOriginEmbedderPolicy: false,
     referrerPolicy: {policy: 'strict-origin-when-cross-origin'},
     // HSTS включаем только на сервере с HTTPS
-    hsts: isProduction ? {maxAge: 15552000, includeSubDomains: false, preload: false} : false,
+    hsts: useHttps ? {maxAge: 15552000, includeSubDomains: false, preload: false} : false,
 
 }))
 

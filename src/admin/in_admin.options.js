@@ -951,7 +951,9 @@ adminJs.watch()
 // --- Настройка сессии админки -------------------------------------------------
 
 // в production cookie должна уходить только по HTTPS (за nginx/Apache нужен trust proxy в index.js)
+// ALLOW_HTTP=1 — временный хостинг без HTTPS, иначе браузер не сохранит Secure-cookie и вход не сработает
 const isProduction = process.env.NODE_ENV === 'production'
+const useHttps = isProduction && !/^(1|true)$/i.test(process.env.ALLOW_HTTP || '')
 
 // секрет подписи cookie сессии держим в .env, а не в исходниках
 let adminSessionSecret = process.env.ADMIN_SESSION_SECRET
@@ -1044,7 +1046,7 @@ export const routerAdminJs = adminAuthDisabled ?
         cookie: {
             httpOnly: true,
             sameSite: 'strict', // основная защита от CSRF для админки
-            secure: isProduction, // за reverse proxy с HTTPS
+            secure: useHttps, // за reverse proxy с HTTPS; ALLOW_HTTP=1 снимает флаг на http-хостинге
             maxAge: 8 * 60 * 60 * 1000, // 8 часов
         },
     });
