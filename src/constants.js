@@ -2,7 +2,7 @@ import fs from "node:fs";
 import * as os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
-export const Version = 'ver.3.554 - переключение города, при перехоже на страницу города'
+export const Version = 'ver.3.555 - счетчик pixel для подрядчиков'
 
 export const isLocal = os.platform() === 'win32'
 export const devMode = false // для тестирования

@@ -49,6 +49,7 @@ app.use(helmet({
                 "'self'",
                 "'unsafe-inline'",
                 'https://mc.yandex.ru', // Яндекс.Метрика
+                'https://qoopler.ru', // счётчик Pixel
                 'https://zcdn.ru', // чат поддержки
                 'https://static.site-chat.me',
                 'https://widget.me-talk.ru',
@@ -62,6 +63,7 @@ app.use(helmet({
                 "'self'",
                 'https://*.yandex.ru',
                 'https://mc.yandex.ru',
+                'https://qoopler.ru', // счётчик Pixel
                 'https://zcdn.ru',
                 'https://static.site-chat.me',
                 'https://widget.me-talk.ru',
