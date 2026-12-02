@@ -1172,6 +1172,12 @@ async function getCityLinks(excludeSlug = '') {
         .map((city) => ({slug: city.slug, name: city.name, count: city.count}))
 }
 
+// имя города → слаг: на страницах с городом переключатель ведёт на /<slug> выбранного города
+async function getCitySlugMap() {
+    const links = await getCityLinks().catch(() => [])
+    return Object.fromEntries(links.map((link) => [link.name, link.slug]))
+}
+
 async function indexPage(req, res) {
     const manifest = manifest_links['index.html']
 
@@ -1386,7 +1392,9 @@ async function cityPage(req, res, next) {
             + (firstDealer && firstDealer.tels.length ? `, или позвоните по телефону ${firstDealer.tels[0].value}` : '')
             + '. Полный каталог с фильтрами по марке, кузову и цене доступен на отдельной странице.'
 
-        const otherCities = await getCityLinks(city.slug).catch(() => [])
+        const allCityLinks = await getCityLinks().catch(() => [])
+        const otherCities = allCityLinks.filter((link) => link.slug !== city.slug)
+        const citySlugs = Object.fromEntries(allCityLinks.map((link) => [link.name, link.slug]))
 
         const canonicalUrl = `${SITE_ORIGIN}${canonicalPath}`
         // query-параметры не меняют выборку города: такие адреса не индексируем
@@ -1415,6 +1423,7 @@ async function cityPage(req, res, next) {
             city,
             citySlug: city.slug,
             cityName: city.name,
+            citySlugs,
             prepositional,
             h1,
             introText,
@@ -1766,6 +1775,7 @@ async function carsList(req, res, next) {
         modelName: cluster ? cluster.display : '',
         citySlug,
         cityName,
+        citySlugs: cityName ? await getCitySlugMap() : {},
         modelLinks,
         cityLinks,
         landingCrumbs: [],
@@ -1982,6 +1992,7 @@ async function renderCarsLanding(res, req, landing) {
         modelName: '',
         citySlug: landing.city ? landing.city.slug : '',
         cityName,
+        citySlugs: cityName ? await getCitySlugMap() : {},
         modelLinks: [],
         cityLinks: [],
         landingCrumbs,

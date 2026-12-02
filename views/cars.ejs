@@ -41,6 +41,8 @@
         var ssr_modelName = '<%- ssr_modelName %>'
         var ssr_citySlug = '<%- ssr_citySlug %>'
         var ssr_cityName = '<%- ssr_cityName %>'
+        // имя города → слаг: переключатель города ведёт на страницу выбранного города
+        window.ssr_citySlugs = <%- JSON.stringify(citySlugs).replaceAll('<', '\\u003c') %>;
         window.ssr_landing = <%- landingJson %>;
         window.ssr_models = <%- ssrModelsJson %>;
     </script>
@@ -48,7 +50,7 @@
         window.__carsSSR = <%- carsSSRJson %>;
     </script>
 </head>
-<body<% if (ssr_cityName) { %> class="city-locked"<% } %>>
+<body>
 
 <%- include('partials/verbox') %>
 <%- include('partials/ya_metrica') %>

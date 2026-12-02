@@ -37,9 +37,11 @@
         // город страницы: селектор города в шапке показывает его, а не сохранённый
         window.ssr_cityName = <%- JSON.stringify(cityName) %>;
         window.ssr_citySlug = <%- JSON.stringify(citySlug) %>;
+        // имя города → слаг: переключатель города ведёт на страницу выбранного города
+        window.ssr_citySlugs = <%- JSON.stringify(citySlugs).replaceAll('<', '\\u003c') %>;
     </script>
 </head>
-<body class="city-locked">
+<body>
 
 <%- include('partials/verbox') %>
 <%- include('partials/ya_metrica') %>
