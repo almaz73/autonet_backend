@@ -1,4 +1,6 @@
 // src/api/GetListService.js
+import {NON_PASSENGER_BODY_TYPES} from '../shared/bodyTypes.js'
+
 class GetListService {
     async getList(filter) {
         const limit = filter.limit || 10; // Default limit
@@ -204,6 +206,7 @@ class GetListService {
     async getSpecials(city) {
         const db = global.db
         try {
+            const bodyPlaceholders = NON_PASSENGER_BODY_TYPES.map(() => '?').join(', ')
             const selectFields = `
                     SELECT ac.id,
                            ac.prop_brand             as brand,
@@ -224,7 +227,8 @@ class GetListService {
                            ac.images
                     FROM a_car ac
                     WHERE ac.price > 400000
-                      AND ac.price < 800000`
+                      AND ac.price < 800000
+                      AND COALESCE(ac.prop_body_type, '') NOT IN (${bodyPlaceholders})`
             const uniqueBrands = new Set();
             const uniqueResults = [];
 
@@ -258,17 +262,17 @@ class GetListService {
                 //  language=SQLite
                 collect(await db.all(
                     selectFields + ' AND UPPER(ac.prop_city) = UPPER(?) LIMIT 15',
-                    [city]
+                    [...NON_PASSENGER_BODY_TYPES, city]
                 ))
             } else {
                 //  language=SQLite
-                collect(await db.all(selectFields + ' LIMIT 15', []))
+                collect(await db.all(selectFields + ' LIMIT 15', [...NON_PASSENGER_BODY_TYPES]))
             }
 
             // в выбранном городе меньше 5 машин — добираем предложения из других городов
             if (uniqueResults.length < 5) {
                 let query = selectFields
-                const params = []
+                const params = [...NON_PASSENGER_BODY_TYPES]
                 if (city) {
                     query += ' AND UPPER(ac.prop_city) != UPPER(?)'
                     params.push(city)

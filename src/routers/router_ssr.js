@@ -8,6 +8,7 @@ import {dealers, news, documents, review, sequelize} from '../clientBaza/db.js'
 import * as promoDAO from '../clientBaza/promo/promoDAO.js'
 import {FRONT_UPLOAD_DIR, DOCUMENT_LINK_PREFIX, formatFromName} from '../clientBaza/documents/documentFiles.js'
 import {formatFileSize} from '../shared/fileSize.js'
+import {NON_PASSENGER_BODY_TYPES} from '../shared/bodyTypes.js'
 import {manifest_links} from '../constants.js';
 import {
     MODEL_MIN_CARS,
@@ -2056,7 +2057,7 @@ const SCHEMA_SITE = SITE_ORIGIN
 const SCHEMA_PRICE_FROM = 400000
 const SCHEMA_PRICE_TO = 800000
 const SCHEMA_MAX_ITEMS = 10
-const NON_PASSENGER_BODY_TYPES = new Set(['Автобус', 'Фургон', 'Грузовой'])
+const NON_PASSENGER_BODY_TYPE_SET = new Set(NON_PASSENGER_BODY_TYPES)
 
 function absoluteCarUrl(car) {
     const friendly = carFriendly(car.yearReleased, car.city, car.price, car.milleage)
@@ -2077,7 +2078,7 @@ function pickSchemaCars(items) {
     for (const car of items) {
         const price = Number(car.price)
         if (!(price >= SCHEMA_PRICE_FROM && price <= SCHEMA_PRICE_TO)) continue
-        if (NON_PASSENGER_BODY_TYPES.has(car.bodyType)) continue
+        if (NON_PASSENGER_BODY_TYPE_SET.has(car.bodyType)) continue
 
         const brand = String(car.brand || '').toLowerCase()
         if (brands.has(brand)) continue
