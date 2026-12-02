@@ -27,8 +27,10 @@ let linksFolder = getLinksFromFolder()
 // фотки из БД
 let {allBasedNamesBD, allLinksFromXMLBD} = await getLinksFromBD()
 
-// Вычитаем одно из другого, Нативное вычитание множеств
-const difference = [...new Set(allBasedNamesBD).difference(new Set(linksFolder))];
+// Вычитаем одно из другого. Set.difference появился только в Node 22,
+// а на хостинге cron может запускать более старый node — фильтруем вручную
+const folderNames = new Set(linksFolder)
+const difference = [...new Set(allBasedNamesBD)].filter(name => !folderNames.has(name));
 let newPhotosFromAdder = []
 
 console.log('Недостающих : ', difference.length)
