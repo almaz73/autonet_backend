@@ -992,6 +992,10 @@ const REVIEW_SOURCE_BY_PLATFORM = new Map(REVIEW_SOURCES.map((source) => [source
 
 function toReviewView(row) {
     const source = REVIEW_SOURCE_BY_PLATFORM.get(row.platform)
+    // у отзывов Яндекса и Google в link лежит адрес именно той точки, откуда его собрали,
+    // поэтому ведём на страницу отзывов этой точки, а не на общий адрес площадки
+    const rowLink = String(row.link ?? '').trim()
+    const externalHref = /^https?:\/\//i.test(rowLink) ? rowLink : ''
     return {
         id: row.id,
         author: String(row.fio ?? '').trim() || 'Клиент Автосеть.РФ',
@@ -1001,7 +1005,7 @@ function toReviewView(row) {
         rating: Math.max(0, Math.min(5, Number(row.rating) || 0)),
         // отзыв, оставленный на сайте, показываем без ссылки на площадку
         platformLabel: row.platform === 'site' ? 'Отзыв с сайта' : (source?.name || 'Отзыв'),
-        platformHref: row.platform === 'site' ? '' : (source?.reviewsHref || ''),
+        platformHref: row.platform === 'site' ? '' : (externalHref || source?.reviewsHref || ''),
         respondent: String(row.respondent ?? '').trim(),
         answer: String(row.answer ?? '').trim(),
         answerDateText: formatNewsDate(row.dateAnswer),
