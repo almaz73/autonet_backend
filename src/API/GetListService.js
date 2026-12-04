@@ -139,6 +139,12 @@ class GetListService {
                 query += ' WHERE ' + whereConditions.join(' AND ');
             }
 
+            // параметры только для WHERE — нужны COUNT-запросу без ORDER BY и пагинации
+            const whereParams = params.slice()
+
+            // легковые выше, фургоны/автобусы/грузовые — в конце списка, но не скрываем их
+            const nonPassengerOrder = `CASE WHEN COALESCE(ac.prop_body_type, '') IN (${NON_PASSENGER_BODY_TYPES.map(() => '?').join(', ')}) THEN 1 ELSE 0 END`
+
             // Add price sorting if priceOrder parameter is present
             if (filter.priceOrder !== undefined && filter.priceOrder !== '') {
                 // Convert priceOrder to boolean if it's a string
@@ -148,11 +154,15 @@ class GetListService {
                                      filter.priceOrder === 'DESC') ? true : false;
                 
                 if (isDescending) {
-                    query += ' ORDER BY ac.price DESC'; // Sort from expensive to cheap
+                    query += ` ORDER BY ${nonPassengerOrder}, ac.price DESC`; // Sort from expensive to cheap
                 } else {
-                    query += ' ORDER BY ac.price ASC'; // Sort from cheap to expensive
+                    query += ` ORDER BY ${nonPassengerOrder}, ac.price ASC`; // Sort from cheap to expensive
                 }
+            } else {
+                // без явной сортировки сохраняем стабильный порядок выдачи
+                query += ` ORDER BY ${nonPassengerOrder}, ac.id`;
             }
+            params.push(...NON_PASSENGER_BODY_TYPES)
 
             // Add pagination
             query += ' LIMIT ? OFFSET ?';
@@ -186,8 +196,8 @@ class GetListService {
 
             if (whereConditions.length > 0) {
                 countQuery += ' WHERE ' + whereConditions.join(' AND ');
-                // Use only the filter parameters for count query (not limit/offset)
-                countParams = params.slice(0, -2); // Remove limit and offset from params
+                // только фильтры: без параметров ORDER BY и пагинации
+                countParams = whereParams;
             }
 
             const countResult = await db.get(countQuery, countParams);
@@ -207,6 +217,9 @@ class GetListService {
         const db = global.db
         try {
             const bodyPlaceholders = NON_PASSENGER_BODY_TYPES.map(() => '?').join(', ')
+            // нелегковые не исключаем, а ставим после легковых: они попадут в выдачу,
+            // только если легковых предложений не хватило
+            const nonPassengerOrder = `ORDER BY CASE WHEN COALESCE(ac.prop_body_type, '') IN (${bodyPlaceholders}) THEN 1 ELSE 0 END, ac.id`
             const selectFields = `
                     SELECT ac.id,
                            ac.prop_brand             as brand,
@@ -227,8 +240,7 @@ class GetListService {
                            ac.images
                     FROM a_car ac
                     WHERE ac.price > 400000
-                      AND ac.price < 800000
-                      AND COALESCE(ac.prop_body_type, '') NOT IN (${bodyPlaceholders})`
+                      AND ac.price < 800000`
             const uniqueBrands = new Set();
             const uniqueResults = [];
 
@@ -261,18 +273,18 @@ class GetListService {
             if (city) {
                 //  language=SQLite
                 collect(await db.all(
-                    selectFields + ' AND UPPER(ac.prop_city) = UPPER(?) LIMIT 15',
-                    [...NON_PASSENGER_BODY_TYPES, city]
+                    selectFields + ' AND UPPER(ac.prop_city) = UPPER(?) ' + nonPassengerOrder + ' LIMIT 15',
+                    [city, ...NON_PASSENGER_BODY_TYPES]
                 ))
             } else {
                 //  language=SQLite
-                collect(await db.all(selectFields + ' LIMIT 15', [...NON_PASSENGER_BODY_TYPES]))
+                collect(await db.all(selectFields + ' ' + nonPassengerOrder + ' LIMIT 15', [...NON_PASSENGER_BODY_TYPES]))
             }
 
             // в выбранном городе меньше 5 машин — добираем предложения из других городов
             if (uniqueResults.length < 5) {
                 let query = selectFields
-                const params = [...NON_PASSENGER_BODY_TYPES]
+                const params = []
                 if (city) {
                     query += ' AND UPPER(ac.prop_city) != UPPER(?)'
                     params.push(city)
@@ -282,7 +294,7 @@ class GetListService {
                     params.push(...uniqueResults.map(el => el.brand))
                 }
                 //  language=SQLite
-                collect(await db.all(query + ' LIMIT 30', params))
+                collect(await db.all(query + ' ' + nonPassengerOrder + ' LIMIT 30', [...params, ...NON_PASSENGER_BODY_TYPES]))
             }
 
             return uniqueResults.slice(0, 5);
