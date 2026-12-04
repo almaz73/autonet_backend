@@ -197,6 +197,28 @@ const changeHistory = sequelize.define('changeHistory', {
     timestamps: false,
 });
 
+// подписка на e-mail: когда в сохранённом фильтре появляются новые автомобили.
+// token — секрет из письма для отписки, sent_ids — что уже отправляли, чтобы не повторяться
+const subscription = sequelize.define('subscription', {
+    id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+    email: { type: DataTypes.TEXT, allowNull: false },
+    // адрес фильтра каталога: /cars/... + query без домена
+    filter: { type: DataTypes.TEXT, allowNull: false },
+    token: { type: DataTypes.TEXT, allowNull: false, unique: true },
+    // false после отписки по ссылке из письма
+    active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+    created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+    last_sent_at: { type: DataTypes.DATE },
+    // JSON-массив id автомобилей из последнего письма
+    sent_ids: { type: DataTypes.TEXT },
+}, {
+    tableName: 'subscription',
+    timestamps: false,
+    indexes: [
+        { unique: true, fields: ['email', 'filter'] },
+    ],
+});
+
 // Passenger загружает ESM через require(), поэтому top-level await здесь нельзя
 const dbReady = sequelize.sync() // This will create tables if they don't exist
     .then(async () => {
@@ -400,4 +422,4 @@ function createTables(db) {
     });
 }
 
-export { sequelize, Admins, clientEmails, news, promo, dealers, documents, review, changeHistory, dbReady };
+export { sequelize, Admins, clientEmails, news, promo, dealers, documents, review, changeHistory, subscription, dbReady };

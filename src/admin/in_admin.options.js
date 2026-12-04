@@ -6,7 +6,7 @@ import {fileURLToPath} from 'url'
 import session from 'express-session'
 import connectSqlite3 from 'connect-sqlite3'
 import {randomBytes} from 'node:crypto'
-import {sequelize, Admins, clientEmails, news, promo, dealers, documents, review, changeHistory, dbReady} from '../clientBaza/db.js'
+import {sequelize, Admins, clientEmails, news, promo, dealers, documents, review, changeHistory, subscription, dbReady} from '../clientBaza/db.js'
 import {history_period} from '../clientBaza/history/statisticsDb.js'
 import * as promoService from '../clientBaza/promo/promoService.js'
 import {clearPromoCache} from '../clientBaza/promo/generationPagesForPromo.js'
@@ -266,6 +266,49 @@ export const adminJs = new AdminJS({
                     created_at: {
                         // в списке и при просмотре — одинаковый вид: 24.11.2026 08:33
                         components: {list: Components.ClientCreatedAt, show: Components.ClientCreatedAt},
+                    },
+                },
+            },
+        },
+        {
+            // подписки на e-mail по сохранённым фильтрам каталога — только просмотр.
+            // токен отписки и список отправленных id в админке не показываем
+            resource: subscription,
+            options: {
+                tableName: 'subscription',
+                listProperties: ['email', 'filter', 'active', 'created_at', 'last_sent_at'],
+                navigation: null,
+                sort: {
+                    sortBy: 'id',
+                    direction: 'desc',
+                },
+                actions: {
+                    // почта клиента: промо-менеджеру не показываем
+                    list: {
+                        ...withoutPromoManager,
+                        before: (request) => {
+                            if (!request.query?.perPage) {
+                                request.query = {...request.query, perPage: 50}
+                            }
+                            return request
+                        },
+                    },
+                    show: withoutPromoManager,
+                    search: withoutPromoManager,
+                    new: {isAccessible: false, isVisible: false},
+                    edit: {isAccessible: false, isVisible: false},
+                    delete: {isAccessible: false, isVisible: false},
+                    bulkDelete: noBulkActions,
+                },
+                properties: {
+                    email: {
+                        isTitle: true,
+                    },
+                    token: {
+                        isVisible: false,
+                    },
+                    sent_ids: {
+                        isVisible: false,
                     },
                 },
             },
@@ -810,6 +853,7 @@ export const adminJs = new AdminJS({
                     documents: 'Документы',
                     review: 'Отзывы',
                     changeHistory: 'История изменений',
+                    subscription: 'Подписки',
                     confirm: 'Подтверждение',
                 },
                 messages: {
@@ -923,6 +967,15 @@ export const adminJs = new AdminJS({
                             promo_name: 'Акция/статья/контакт/документ',
                             created_at: 'Время',
                             action: 'Действие',
+                        },
+                    },
+                    subscription: {
+                        properties: {
+                            email: 'E-mail',
+                            filter: 'Фильтр',
+                            active: 'Активна',
+                            created_at: 'Оформлена',
+                            last_sent_at: 'Последняя отправка',
                         },
                     },
                 },

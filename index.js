@@ -18,6 +18,7 @@ import router_geo from "./src/routers/router_geo.js";
 import router_bigben from "./src/routers/router_bigben.js";
 import {statisticsReady} from "./src/clientBaza/history/statisticsDb.js";
 import router_feed from "./src/routers/router_feed.js";
+import router_subscription from "./src/routers/router_subscription.js";
 import {generationPagesForPromo} from "./src/clientBaza/promo/generationPagesForPromo.js";
 import Controllers from "./src/xml_import/Controllers.js";
 import {routerAdminJs, adminJs, adminLoginRateLimit} from './src/admin/in_admin.options.js'
@@ -32,7 +33,7 @@ const useHttps = isProduction && !/^(1|true)$/i.test(process.env.ALLOW_HTTP || '
 
 // Роутеры проекта созданы через new Router() (это отдельные Express-приложения),
 // поэтому X-Powered-By отключаем у каждого из них, а не только у основного app
-for (const subApp of [router, routerAuth, routerPromo, routerArticles, router_bd, router_ssr, router_buyout, router_history, router_parsing, router_geo, router_bigben, router_feed, routerAdminJs]) {
+for (const subApp of [router, routerAuth, routerPromo, routerArticles, router_bd, router_ssr, router_buyout, router_history, router_parsing, router_geo, router_bigben, router_feed, router_subscription, routerAdminJs]) {
     subApp?.disable?.('x-powered-by')
 }
 
@@ -196,6 +197,8 @@ app.use('/bigben/api', router_bigben)
 
 // товарный фид для Яндекс.Маркета/Директа: динамический YML по всем автомобилям каталога
 app.use('/', router_feed)
+// отписка от подписок по ссылке из письма (/subscription/unsubscribe)
+app.use('/', router_subscription)
 app.use('/', router_ssr)
 app.use(express.static(frontendPath)); // 2. Раздаем статику
 app.use('/admin-assets', express.static(path.join(__dirname, 'src', 'admin', 'assets')));

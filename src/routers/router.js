@@ -7,6 +7,7 @@ import multer from "multer";
 import {getActiveBanners, getMainBanners} from '../clientBaza/promo/generationPagesForPromo.js'
 import {getDealers} from '../clientBaza/dealers/dealersDAO.js'
 import {saveSiteReview, siteReviewRateLimit} from '../reviews/siteReviews.js'
+import {createSubscription} from '../subscriptions/subscriptions.js'
 
 const router = new Router()
 
@@ -74,8 +75,18 @@ router.post('/postReview', siteReviewRateLimit, requireCaptcha, async (req, res)
         res.status(500).json({error: 'Не удалось сохранить отзыв'})
     }
 })
-router.get('/getMainBanners', getMainBanners) // баннеры карусели на главном
-router.get('/getActiveBanners', getActiveBanners) // все активные промо-баннеры
+// Подписка на e-mail по сохранённому фильтру: капча и лимит писем — как у остальных форм
+router.post('/subscription', emailRateLimit, requireCaptcha, async (req, res) => {
+    try {
+        const result = await createSubscription(req.body)
+        if (result.error) return res.status(400).json({error: result.error})
+        res.status(200).json({message: result.message})
+    } catch (error) {
+        console.error('Error subscription:', error)
+        res.status(500).json({error: 'Не удалось оформить подписку'})
+    }
+})
+router.get('/getMainBanners', getMainBanners) // баннеры карусели на главномrouter.get('/getActiveBanners', getActiveBanners) // все активные промо-баннеры
 router.get('/getDealers', getDealers) // дилерские центры для карты на главной
 
 
