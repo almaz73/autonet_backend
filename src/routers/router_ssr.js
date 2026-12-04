@@ -1,12 +1,10 @@
 import Router from 'express'
-import fs from 'node:fs'
-import path from 'node:path'
 import zlib from 'node:zlib'
 import {Op} from 'sequelize'
 import A_car from "../API/A_car.js";
 import {dealers, news, documents, review, sequelize} from '../clientBaza/db.js'
 import * as promoDAO from '../clientBaza/promo/promoDAO.js'
-import {FRONT_UPLOAD_DIR, DOCUMENT_LINK_PREFIX, formatFromName} from '../clientBaza/documents/documentFiles.js'
+import {DOCUMENT_LINK_PREFIX, formatFromName} from '../clientBaza/documents/documentFiles.js'
 import {formatFileSize} from '../shared/fileSize.js'
 import {NON_PASSENGER_BODY_TYPES} from '../shared/bodyTypes.js'
 import {manifest_links} from '../constants.js';
@@ -907,16 +905,16 @@ async function documentsPage(req, res) {
 
         const rows = await documents.findAll({where: {published: true}, raw: true})
 
+        // источник правды — таблица documents; видимость задаёт флаг published.
+        // наличие файла на диске не проверяем: после пересборки фронта папка загрузок
+        // может оказаться в другом месте, и страница молча пустела при заполненной таблице
         const visible = rows
-            .filter((row) => {
+            .map((row) => {
                 const link = String(row.link ?? '')
-                if (!link) return false
-                // локальный файл мог быть удалён из папки — не показываем битую ссылку
-                if (link.startsWith(`${DOCUMENT_LINK_PREFIX}/`) && row.file) {
-                    return fs.existsSync(path.join(FRONT_UPLOAD_DIR, row.file))
-                }
-                return true
+                    || (row.file ? `${DOCUMENT_LINK_PREFIX}/${encodeURIComponent(row.file)}` : '')
+                return {...row, link}
             })
+            .filter((row) => row.link)
             .sort((a, b) => {
                 // основные документы всегда выше второстепенных
                 const kindOrder = (row) => row.kind === 'main' ? 0 : 1
