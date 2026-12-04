@@ -94,9 +94,24 @@ function carParams(car) {
         .map(([name, value, unit]) => `        <param name="${esc(name)}"${unit ? ` unit="${esc(unit)}"` : ''}>${esc(value)}</param>`)
 }
 
-function offerXml(car) {
+function carUrl(car) {
     const linkId = car.linkId || carFriendly(car.year, car.city, car.price, car.mileage)
-    const url = SITE_ORIGIN + carPath(car.brand, car.model, linkId)
+    return SITE_ORIGIN + carPath(car.brand, car.model, linkId)
+}
+
+// Яндекс требует раздел <sets> перед <offers>, если в предложении указан <set-ids>;
+// каждая машина продаётся одним предложением, поэтому сет — сама машина
+function setXml(car) {
+    return [
+        `      <set id="${esc(car.id)}">`,
+        `        <name>${esc(`${car.brand} ${car.model}, ${car.year}`)}</name>`,
+        `        <url>${esc(carUrl(car))}</url>`,
+        '      </set>',
+    ].join('\n')
+}
+
+function offerXml(car) {
+    const url = carUrl(car)
 
     return [
         `      <offer id="${esc(car.id)}" type="vendor.model" available="true">`,
@@ -124,7 +139,9 @@ export function pickFeedCars(cars) {
 }
 
 export function buildYml(cars, date = new Date()) {
-    const offers = pickFeedCars(cars).map(offerXml)
+    const feedCars = pickFeedCars(cars)
+    const sets = feedCars.map(setXml)
+    const offers = feedCars.map(offerXml)
 
     const xml = [
         '<?xml version="1.0" encoding="UTF-8"?>',
@@ -140,6 +157,7 @@ export function buildYml(cars, date = new Date()) {
         '    <categories>',
         '      <category id="1">Автомобили</category>',
         '    </categories>',
+        ...(sets.length ? ['    <sets>', ...sets, '    </sets>'] : []),
         '    <offers>',
         ...offers,
         '    </offers>',
