@@ -20,7 +20,8 @@ const SITE_ORIGIN = process.env.SITE_ORIGIN || 'https://xn--80aej9aped4f.xn--p1a
 const FILTER_PREFIX = '/cars'
 const MAX_FILTER_LENGTH = 500
 const MAX_EMAIL_LENGTH = 200
-const EMAIL_FROM = 'almaz73@yandex.ru'
+// const EMAIL_FROM = 'almaz73@yandex.ru'
+const EMAIL_FROM = 'autonet.rf@yandex.com'
 
 // сколько авто смотрим, чтобы понять, появились ли новые, и сколько показываем в письме
 const DIGEST_SCAN_LIMIT = 50
