@@ -22,7 +22,6 @@ import router_subscription from "./src/routers/router_subscription.js";
 import {generationPagesForPromo} from "./src/clientBaza/promo/generationPagesForPromo.js";
 import Controllers from "./src/xml_import/Controllers.js";
 import {routerAdminJs, adminJs, adminLoginRateLimit} from './src/admin/in_admin.options.js'
-import {getCityByIP} from './geoLite2/getCityByIP.js'
 import {refreshManifest} from './src/constants.js'
 
 const app = express()
@@ -108,23 +107,6 @@ app.use(adminRootPath, routerAdminJs); //Подключение админки
 // после билда фронта меняются хеши ассетов — держим ссылки в SSR-страницах актуальными
 app.use((req, res, next) => {
     refreshManifest()
-    next()
-})
-
-// город посетителя по IP (GeoLite2): пока только пишем в консоль.
-// API, админку и статику не логируем, чтобы не засорять вывод
-const GEO_ASSET_EXT = /\.(?:js|mjs|css|map|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|otf|eot|mp4|webm|mov|xml|txt|json)$/i
-app.use((req, res, next) => {
-    if (req.method !== 'GET' && req.method !== 'HEAD') return next()
-    if (!req.accepts('html')) return next()
-    if (req.path.startsWith('/api') || req.path.startsWith(adminRootPath)) return next()
-    if (GEO_ASSET_EXT.test(req.path)) return next()
-
-    const city = getCityByIP(req.ip)
-    if (city) {
-        const name = city.cityRu || city.cityEn || 'не определён'
-        console.log(`[geo] ${req.ip} → ${name}${city.country ? ' (' + city.country + ')' : ''}`)
-    }
     next()
 })
 

@@ -19,25 +19,34 @@ function loadReader() {
     }
 }
 
-loadReader()
+// база открывается при первом обращении: 49 МБ не держим в памяти,
+// пока GeoIP действительно не понадобился
+function ensureReader() {
+    if (!reader) loadReader()
+    return reader
+}
 
 // после замены файла базы (обновление из админки) перечитываем её в память
 export function reloadCityDb() {
     return loadReader()
 }
 
+// статус в админке: доступна ли база (при первой проверке подгружаем её)
 export function isCityDbLoaded() {
-    return reader !== null
+    return ensureReader() !== null
 }
 
 // город по IP; null — локальный/неизвестный IP или база недоступна
 export function getCityByIP(ip) {
-    if (!reader || !ip) return null
+    if (!ip) return null
+
+    const cityReader = ensureReader()
+    if (!cityReader) return null
 
     // express за reverse-proxy может отдавать ::ffff:1.2.3.4
     const address = String(ip).replace(/^::ffff:/, '')
     try {
-        const response = reader.city(address)
+        const response = cityReader.city(address)
         return {
             cityRu: response.city?.names?.ru || null,
             cityEn: response.city?.names?.en || null,

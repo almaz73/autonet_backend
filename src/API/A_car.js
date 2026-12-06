@@ -8,6 +8,12 @@ import fs from 'fs';
 import path from "path";
 import {catalogSlug} from '../shared/catalogUrls.js';
 
+// агрегаты каталога меняются только при импорте, а нужны на каждой странице:
+// короткий кэш снимает повторные тяжёлые запросы при обновлениях страниц
+const AGGREGATE_CACHE_TTL = 60 * 1000
+let carCountCache = {at: 0, data: null}
+let catalogStatsCache = {at: 0, data: null}
+
 class CityListService {
     async getAutoByParams(brand, model, linkId, isSmallPhoto) {
         const result = await this.getAutoByLinkId(linkId, isSmallPhoto)
@@ -216,25 +222,47 @@ class CityListService {
     }
 
     async getCarCount() {
+        if (carCountCache.data && Date.now() - carCountCache.at < AGGREGATE_CACHE_TTL) {
+            return carCountCache.data.map(row => ({...row}))
+        }
+
         const db = global.db
         try {
-            // Query the a_section table joined with a_car to get brand counts
-            // language=SQLite
-            let results = await db.all(`
-                SELECT sec.id       as brandId,
-                       COUNT(ac.id) as count,
-                       sec.brand    as name
-                FROM a_section sec
-                         LEFT JOIN a_car ac ON UPPER(sec.brand) = UPPER(ac.prop_brand)
-                WHERE sec.brand IS NOT NULL
-                  AND sec.brand != ''
-                GROUP BY sec.id, sec.brand
-                ORDER BY sec.brand
-            `);
+            // Два простых прохода вместо join секции × машины: старый
+            // ON UPPER(sec.brand)=UPPER(ac.prop_brand) на большом a_section
+            // растягивал страницы каталога на десятки секунд
+            const [sections, brandRows] = await Promise.all([
+                // language=SQLite
+                db.all(`
+                    SELECT id    as brandId,
+                           brand as name
+                    FROM a_section
+                    WHERE brand IS NOT NULL
+                      AND brand != ''
+                    ORDER BY brand
+                `),
+                // language=SQLite
+                db.all(`
+                    SELECT UPPER(prop_brand) as brandKey,
+                           COUNT(*)          as count
+                    FROM a_car
+                    WHERE prop_brand IS NOT NULL
+                      AND prop_brand != ''
+                    GROUP BY UPPER(prop_brand)
+                `)
+            ])
+
+            const counts = new Map(brandRows.map(row => [row.brandKey, Number(row.count) || 0]))
+            let results = sections.map(section => ({
+                brandId: section.brandId,
+                count: counts.get(String(section.name).toUpperCase()) || 0,
+                name: section.name
+            }))
 
             results = results.sort((a, b) => b.count - a.count)
 
-            return results;
+            carCountCache = {at: Date.now(), data: results}
+            return results.map(row => ({...row}));
         } catch (error) {
             console.error('Error retrieving car count by brand from a_car and a_section tables:', error.message);
             throw error;
@@ -261,16 +289,22 @@ class CityListService {
     // общие цифры каталога для description: сколько авто, марок, городов и диапазон цен.
     // считаем всю таблицу — это ровно тот список, что отдаёт /api/getList без фильтров
     async getCatalogStats() {
+        if (catalogStatsCache.data && Date.now() - catalogStatsCache.at < AGGREGATE_CACHE_TTL) {
+            return {...catalogStatsCache.data}
+        }
+
         const db = global.db
         try {
             // language=SQLite
-            return await db.get(`
+            const stats = await db.get(`
                 SELECT COUNT(*)                  as count,
                        COUNT(DISTINCT prop_brand) as brands,
                        COUNT(DISTINCT prop_city)  as cities,
                        MIN(CASE WHEN price > 0 THEN price END) as priceFrom,
                        MAX(CASE WHEN price > 0 THEN price END) as priceTo
                 FROM a_car`)
+            catalogStatsCache = {at: Date.now(), data: stats}
+            return {...stats}
         } catch (error) {
             console.error('Error retrieving catalog stats:', error.message);
             throw error

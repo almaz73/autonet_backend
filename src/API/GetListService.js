@@ -6,8 +6,6 @@ class GetListService {
         const limit = filter.limit || 10; // Default limit
         const offset = filter.offset || 0; // Default offset
 
-        console.log('>>> filter ', filter)
-
         const db = global.db;
         try {
             //  language=SQLite
@@ -32,7 +30,6 @@ class GetListService {
                        ac.images
 
                 FROM a_car ac
-                         LEFT JOIN a_section ast ON ac.section = ast.id
             `;
 
             // Build WHERE clause dynamically based on filters
@@ -191,7 +188,7 @@ class GetListService {
 
             // Build count query with the same filters
             // language=SQLite
-            let countQuery = 'SELECT COUNT(*) as totalCount FROM a_car ac LEFT JOIN a_section ast ON ac.section = ast.id';
+            let countQuery = 'SELECT COUNT(*) as totalCount FROM a_car ac';
             let countParams = [];
 
             if (whereConditions.length > 0) {

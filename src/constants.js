@@ -2,7 +2,7 @@ import fs from "node:fs";
 import * as os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
-export const Version = 'ver.3.557 - переключение городов из городов, убрать из спецпредложений все кроме легковых'
+export const Version = 'ver.3.559 - GeoIP выведен в отдельный вызов, чтобы не тормозить сайт'
 
 export const isLocal = os.platform() === 'win32'
 export const devMode = false // для тестирования

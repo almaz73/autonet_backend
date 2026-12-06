@@ -1181,7 +1181,38 @@ async function getCitySlugMap() {
     return Object.fromEntries(links.map((link) => [link.name, link.slug]))
 }
 
+// главная не зависит от посетителя (кроме номера страницы ?new=N):
+// держим готовый HTML минуту(лучше 20 мин), чтобы повторные заходы не повторяли запросы к каталогу
+const HOME_CACHE_TTL = 20 * 60 * 1000
+const HOME_CACHE_LIMIT = 20
+const homeHtmlCache = new Map()
+
+function getCachedHome(key) {
+    const entry = homeHtmlCache.get(key)
+    if (!entry) return null
+    if (Date.now() - entry.at > HOME_CACHE_TTL) {
+        homeHtmlCache.delete(key)
+        return null
+    }
+    return entry.html
+}
+
+function setCachedHome(key, html) {
+    if (homeHtmlCache.size >= HOME_CACHE_LIMIT) {
+        homeHtmlCache.delete(homeHtmlCache.keys().next().value)
+    }
+    homeHtmlCache.set(key, {at: Date.now(), html})
+}
+
 async function indexPage(req, res) {
+    // страницы «новых поступлений» (?new=N) кэшируются отдельно
+    const cacheKey = req.originalUrl
+    const cachedHome = getCachedHome(cacheKey)
+    if (cachedHome) {
+        res.type('html').send(cachedHome)
+        return res
+    }
+
     const manifest = manifest_links['index.html']
 
     if (!manifest) return res.status(404).send('Vite manifest not found');
@@ -1275,6 +1306,14 @@ async function indexPage(req, res) {
         title,
         description,
         keywords
+    }, (error, html) => {
+        if (error) {
+            console.error('Error rendering index page:', error)
+            if (!res.headersSent) res.status(500).send('Internal Server Error')
+            return
+        }
+        setCachedHome(cacheKey, html)
+        res.type('html').send(html)
     })
     return res
 }
