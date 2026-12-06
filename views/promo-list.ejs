@@ -64,11 +64,6 @@
         <a class="pr-ban-ver <%= item.orientation %>" href='/promo/<%= item.code %>'>
             <img<% if (item.orientation === 'ver') { %> style="max-width: 275px;"<% } %> src='/pub_promo/<%= item.id %>_<%= item.orientation === 'ver' ? 'v_l' : 'h_l' %>.webp'
                  loading='lazy' alt='<%= item.name %>'>
-            <% if (item.lines.length) { %>
-            <div class="dd">
-                <% item.lines.forEach(line => { %><div<% if (item.styles) { %> style="<%= item.styles %>"<% } %>><%= line %></div><% }) %>
-            </div>
-            <% } %>
         </a>
         <% }) %>
     </div>
