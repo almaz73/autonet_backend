@@ -1709,7 +1709,7 @@ async function carsList(req, res, next) {
         title = `Купить ${brandFilter} ${cluster.display} с пробегом${where} — ${carList.totalCount} авто в наличии`
         description = `${brandFilter} ${cluster.display} с пробегом${where}: ${carList.totalCount} ${pluralCars(carList.totalCount)} в наличии${priceFrom}${priceTo}${years}. Проверенные авто в автосалонах Автосеть.РФ. ☎ 8-800-500-11-56.`
     } else if (brandFilter) {
-        title = `Автомобили ${brandFilter} с пробегом.`
+        title = `Купить ${brandFilter} с пробегом — ${formatPrice(carList.totalCount)} авто в наличии`
         description = `Купить ${brandFilter} с пробегом: ${formatPrice(carList.totalCount)} авто в наличии, цены, фото и характеристики. Проверенные автомобили в автосалонах Автосеть.РФ. ☎ 8-800-500-11-56.`
     } else {
         const priceRange = catalogStats && Number(catalogStats.priceFrom) > 0 && Number(catalogStats.priceTo) > 0
