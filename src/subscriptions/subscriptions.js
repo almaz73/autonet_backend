@@ -342,7 +342,7 @@ function emailLayout(lines, htmlBody) {
     const html = [
         '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#222">',
         '<p>Здравствуйте!</p>',
-        htmlBody.join(','), // пробую я от запятых избавиться
+        htmlBody.join(''),
         '<p style="color:#6b7785;font-size:13px">Автосеть.РФ</p>',
         '</div>',
     ].join('\n')
@@ -372,8 +372,6 @@ async function sendConfirmation(row, resolved) {
         '<p><a href="' + escapeHtml(unsubscribe) + '">Отписаться от подписки</a></p>',
     ])
 
-    console.log('EMAIL_FROM = ',EMAIL_FROM)
-    console.log('row.email = ',row.email)
     
     let result = await transporterYandex.sendMail({
         from: EMAIL_FROM,
