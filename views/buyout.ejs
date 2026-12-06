@@ -44,8 +44,9 @@
 
 <%- include('partials/footer') %>
 
-<script type="module" crossorigin src="/assets/<%- js1 %>"></script>
-<script type="module" crossorigin src="/assets/<%- js2 %>"></script>
+<% jsFiles.forEach(function (file) { %>
+<script type="module" crossorigin src="/assets/<%- file %>"></script>
+<% }); %>
 
 </body>
 </html>

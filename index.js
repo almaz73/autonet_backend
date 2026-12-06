@@ -7,13 +7,8 @@ import router from "./src/routers/router.js"; // Updated path to reflect router.
 import {fileURLToPath} from 'url';
 import path from "path";
 import fs from "node:fs";
-import routerAuth from "./src/routers/routerAuth.js";
-import routerPromo from "./src/routers/routerPromo.js";
-import routerArticles from "./src/routers/routerArticles.js";
-import router_bd from "./src/routers/router_bd.js";
 import router_ssr, {warmPublicPagesCache} from "./src/routers/router_ssr.js";
 import router_buyout from "./src/routers/router_buyout.js";
-import router_history from "./src/routers/router_history.js";
 import router_parsing from "./src/parsing/router_parsing.js";
 import router_geo from "./src/routers/router_geo.js";
 import router_bigben from "./src/routers/router_bigben.js";
@@ -33,7 +28,7 @@ const useHttps = isProduction && !/^(1|true)$/i.test(process.env.ALLOW_HTTP || '
 
 // Роутеры проекта созданы через new Router() (это отдельные Express-приложения),
 // поэтому X-Powered-By отключаем у каждого из них, а не только у основного app
-for (const subApp of [router, routerAuth, routerPromo, routerArticles, router_bd, router_ssr, router_buyout, router_history, router_parsing, router_geo, router_bigben, router_feed, router_subscription, routerAdminJs]) {
+for (const subApp of [router, router_ssr, router_buyout, router_parsing, router_geo, router_bigben, router_feed, router_subscription, routerAdminJs]) {
     subApp?.disable?.('x-powered-by')
 }
 
@@ -224,16 +219,11 @@ app.use('/api', (req, res, next) => {
     next()
 })
 
-app.use('/api/auth', routerAuth)
-// парсинг монтируем до остальных /api-роутеров: нижестоящие навешивают JWT на весь /api
-app.use('/api', router_parsing) // приём объявлений от расширения-парсера, защита секретом в заголовке
+// парсинг монтируем до остальных /api-роутеров: он защищён своим секретом в заголовке
+app.use('/api', router_parsing) // приём объявлений от расширения-парсера
 app.use('/api', router_geo) // город посетителя по IP для автовыбора города на фронте
 app.use('/api', router)
 app.use('/api', router_buyout); // интеграция с внутренним сайтом/ отправка на оценку
-app.use('/api', routerPromo)
-app.use('/api', routerArticles)
-app.use('/api', router_bd)
-app.use('/api', router_history)
 
 app.use((req, res, next) => {
     // console.log('req = ', req.url) // вот тут динамические страницы

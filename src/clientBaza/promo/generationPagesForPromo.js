@@ -57,10 +57,12 @@ export async function generationPagesForPromo(res, url) {
             if (promoAsset && file.endsWith('.js')) js3 = file.replace(/^assets\//, '')
         }
 
+        const pageEntry = manifest['work-in-autosite/index.html']
+        const jsFiles = (pageEntry && pageEntry.imports ? pageEntry.imports : [])
+            .map((file) => String(file).replace(/^\/+/, ''))
+
         const data = {
-            js1: manifest['work-in-autosite/index.html'].imports && manifest['work-in-autosite/index.html'].imports[0].slice(1),
-            js2: manifest['work-in-autosite/index.html'].imports && manifest['work-in-autosite/index.html'].imports[1].slice(1),
-            js3, css1, css2,
+            jsFiles, js3, css1, css2,
             code: code
         };
 

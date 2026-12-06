@@ -610,6 +610,11 @@ function findChunk(prefix, ext) {
     return {}
 }
 
+// число общих чанков в манифесте меняется от сборки к сборке — не завязываемся на индексы
+function manifestImports(manifest) {
+    return (manifest && manifest.imports ? manifest.imports : []).map((file) => String(file).replace(/^\/+/, ''))
+}
+
 // общий чанк стилей: новая сборка Vite отдаёт его отдельным CSS-энтри,
 // старая — JS-чанком со списком подключённых css
 function sharedStyle() {
@@ -1233,14 +1238,7 @@ async function indexPage(req, res) {
 
     if (!manifest) return res.status(404).send('Vite manifest not found');
 
-    const js1 = manifest.imports && manifest.imports[0].slice(1)
-    const js2 = manifest.imports && manifest.imports[1].slice(1)
-    const js3 = manifest.imports && manifest.imports[2].slice(1)
-    const js4 = manifest.imports && manifest.imports[3].slice(1)
-    const js5 = manifest.imports && manifest.imports[4].slice(1)
-    const js6 = manifest.imports && manifest.imports[5].slice(1)
-    const js7 = manifest.imports && manifest.imports[6].slice(1)
-    const js8 = manifest.imports && manifest.imports[7].slice(1)
+    const jsFiles = manifestImports(manifest)
     const js9 = manifest.file
 
     const cssFiles = collectCss(manifest_links, 'index.html')
@@ -1312,7 +1310,7 @@ async function indexPage(req, res) {
         + (citiesIn.length ? `, авто с пробегом в ${citiesIn[0]}` : '')
 
     res.render('index', {
-        js1, js2, js3, js4, js5, js6, js7, js8, js9,
+        jsFiles, js9,
         cssFiles,
         carCount,
         carList,
@@ -1384,13 +1382,7 @@ async function cityPage(req, res, next) {
     const manifest = manifest_links['cars/index.html']
     if (!manifest) return res.status(404).send('Vite manifest not found')
 
-    const js1 = manifest.imports && manifest.imports[0].slice(1)
-    const js2 = manifest.imports && manifest.imports[1].slice(1)
-    const js3 = manifest.imports && manifest.imports[2].slice(1)
-    const js4 = manifest.imports && manifest.imports[3].slice(1)
-    const js5 = manifest.imports && manifest.imports[4].slice(1)
-    const js6 = manifest.imports && manifest.imports[5].slice(1)
-    const js7 = manifest.imports && manifest.imports[6].slice(1)
+    const jsFiles = manifestImports(manifest)
     const carsjs = manifest.file
 
     const cssFiles = collectCss(manifest_links, 'cars/index.html')
@@ -1490,7 +1482,7 @@ async function cityPage(req, res, next) {
         const cityMapSrc = dealerRows.length > 1 ? buildCityDealersMapSrc(dealerRows) : ''
 
         res.render('city', {
-            js1, js2, js3, js4, js5, js6, js7,
+            jsFiles,
             carsjs,
             cssFiles,
             contactsCss,
@@ -1543,13 +1535,7 @@ async function carsList(req, res, next) {
     const manifest = manifest_links['cars/index.html']
     if (!manifest) return res.status(404).send('Vite manifest not found');
 
-    const js1 = manifest.imports && manifest.imports[0].slice(1)
-    const js2 = manifest.imports && manifest.imports[1].slice(1)
-    const js3 = manifest.imports && manifest.imports[2].slice(1)
-    const js4 = manifest.imports && manifest.imports[3].slice(1)
-    const js5 = manifest.imports && manifest.imports[4].slice(1)
-    const js6 = manifest.imports && manifest.imports[5].slice(1)
-    const js7 = manifest.imports && manifest.imports[6].slice(1)
+    const jsFiles = manifestImports(manifest)
     const carsjs = manifest.file
 
     const cssFiles = collectCss(manifest_links, 'cars/index.html')
@@ -1837,7 +1823,7 @@ async function carsList(req, res, next) {
     const viewClass = viewMatch ? viewMatch[1] : 'dot8'
 
     res.render('cars', {
-        js1, js2, js3, js4, js5, js6, js7,
+        jsFiles,
         carsjs,
         cssFiles,
         carCount,
@@ -1910,13 +1896,7 @@ async function renderCarsLanding(res, req, landing) {
     const manifest = manifest_links['cars/index.html']
     if (!manifest) return res.status(404).send('Vite manifest not found');
 
-    const js1 = manifest.imports && manifest.imports[0].slice(1)
-    const js2 = manifest.imports && manifest.imports[1].slice(1)
-    const js3 = manifest.imports && manifest.imports[2].slice(1)
-    const js4 = manifest.imports && manifest.imports[3].slice(1)
-    const js5 = manifest.imports && manifest.imports[4].slice(1)
-    const js6 = manifest.imports && manifest.imports[5].slice(1)
-    const js7 = manifest.imports && manifest.imports[6].slice(1)
+    const jsFiles = manifestImports(manifest)
     const carsjs = manifest.file
 
     const cssFiles = collectCss(manifest_links, 'cars/index.html')
@@ -2054,7 +2034,7 @@ async function renderCarsLanding(res, req, landing) {
     const viewClass = viewMatch ? viewMatch[1] : 'dot8'
 
     res.render('cars', {
-        js1, js2, js3, js4, js5, js6, js7,
+        jsFiles,
         carsjs,
         cssFiles,
         carCount,
@@ -2372,11 +2352,7 @@ async function carAlone(req, res) {
         if (!manifest) return res.status(404).send('Vite manifest not found');
 
 
-        let js1 = manifest.imports && manifest.imports[0].slice(1)
-        let js2 = manifest.imports && manifest.imports[1].slice(1)
-        let js3 = manifest.imports && manifest.imports[2].slice(1)
-        let js4 = manifest.imports && manifest.imports[3].slice(1)
-        let js5 = manifest.imports && manifest.imports[4].slice(1)
+        let jsFiles = manifestImports(manifest)
         let carjs = manifest.file
 
         const cssFiles = collectCss(manifest_links, 'cars/car.html')
@@ -2445,7 +2421,7 @@ async function carAlone(req, res) {
             title,
             description,
             keywords,
-            js1, js2, js3, js4, js5,
+            jsFiles,
             carjs,
             cssFiles,
             carData,
@@ -2491,8 +2467,7 @@ async function buyoutPage(req, res) {
 
     if (!manifest) return res.status(404).send('Vite manifest not found');
 
-    const js1 = manifest.imports && manifest.imports[0].slice(1)
-    const js2 = manifest.imports && manifest.imports[1].slice(1)
+    const jsFiles = manifestImports(manifest)
 
     let css1
     for (const manifestKey in manifest_links) {
@@ -2508,7 +2483,7 @@ async function buyoutPage(req, res) {
 
 
     res.render('buyout', {
-        js1, js2,
+        jsFiles,
         css1,
     })
     return res

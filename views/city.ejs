@@ -26,8 +26,9 @@
     <link rel="stylesheet" crossorigin href="/<%- contactsCss %>">
     <% } %>
 
-    <script type="module" crossorigin src="/assets/<%- js1 %>"></script>
-    <script type="module" crossorigin src="/assets/<%- js2 %>"></script>
+    <% jsFiles.slice(0, 2).forEach(function (file) { %>
+    <script type="module" crossorigin src="/assets/<%- file %>"></script>
+    <% }); %>
     <script type="module" crossorigin src="/<%- carsjs %>"></script>
 
     <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml">
@@ -194,11 +195,9 @@
 
 <%- include('partials/footer') %>
 
-<script type="module" crossorigin src="/assets/<%- js3 %>"></script>
-<script type="module" crossorigin src="/assets/<%- js4 %>"></script>
-<script type="module" crossorigin src="/assets/<%- js5 %>"></script>
-<script type="module" crossorigin src="/assets/<%- js6 %>"></script>
-<script type="module" crossorigin src="/assets/<%- js7 %>"></script>
+<% jsFiles.slice(2).forEach(function (file) { %>
+<script type="module" crossorigin src="/assets/<%- file %>"></script>
+<% }); %>
 <script defer src='/st/swiper-bundle.min.js'></script>
 
 <script type="application/ld+json"><%- breadcrumbSchemaJson %></script>

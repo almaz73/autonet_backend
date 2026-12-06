@@ -7,9 +7,12 @@
     <title><%= title %> - Автосеть.РФ</title>
     <meta http-equiv='Content-Type' content='text/html; charset=UTF-8'>
     <meta name='robots' content='noindex'>
-    <script type="module" crossorigin src="../../assets/<%- js1 %>"></script>
-    <script type="module" crossorigin src="../../assets/<%- js2 %>"></script>
+<% jsFiles.forEach(function (file) { %>
+    <script type="module" crossorigin src="../../assets/<%- file %>"></script>
+    <% }); %>
+    <% if (js3) { %>
     <script type="module" crossorigin src="../../assets/<%- js3 %>"></script>
+    <% } %>
     <link rel="stylesheet" crossorigin href="../../assets/<%- css1 %>">
     <link rel="stylesheet" crossorigin href="../../<%- css2 %>">
     <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml">

@@ -86,7 +86,8 @@ router.post('/subscription', emailRateLimit, requireCaptcha, async (req, res) =>
         res.status(500).json({error: 'Не удалось оформить подписку'})
     }
 })
-router.get('/getMainBanners', getMainBanners) // баннеры карусели на главномrouter.get('/getActiveBanners', getActiveBanners) // все активные промо-баннеры
+router.get('/getMainBanners', getMainBanners) // баннеры карусели на главном
+router.get('/getActiveBanners', getActiveBanners) // все активные промо-баннеры
 router.get('/getDealers', getDealers) // дилерские центры для карты на главной
 
 

@@ -3,7 +3,6 @@ Allow: /
 
 # служебные разделы и API
 Disallow: /administrator
-Disallow: /admin/
 Disallow: /admin-assets/
 Disallow: /api/
 
