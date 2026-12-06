@@ -6,11 +6,12 @@ import {open} from 'sqlite';
 import router from "./src/routers/router.js"; // Updated path to reflect router.js being inside src
 import {fileURLToPath} from 'url';
 import path from "path";
+import fs from "node:fs";
 import routerAuth from "./src/routers/routerAuth.js";
 import routerPromo from "./src/routers/routerPromo.js";
 import routerArticles from "./src/routers/routerArticles.js";
 import router_bd from "./src/routers/router_bd.js";
-import router_ssr from "./src/routers/router_ssr.js";
+import router_ssr, {warmPublicPagesCache} from "./src/routers/router_ssr.js";
 import router_buyout from "./src/routers/router_buyout.js";
 import router_history from "./src/routers/router_history.js";
 import router_parsing from "./src/parsing/router_parsing.js";
@@ -281,7 +282,19 @@ async function startApp() {
         // должны завершиться до первых запросов к /api/history и админке
         await statisticsReady
 
-        app.listen(PORT, HOST, () => console.log(`SERVER STARTED ON http://${HOST}:${PORT}`))
+        app.listen(PORT, HOST, () => {
+            console.log(`SERVER STARTED ON http://${HOST}:${PORT}`)
+            warmPublicPagesCache(app, {log: true}).catch((error) => console.error('[cache]', error))
+        })
+
+        // база обновляется отдельным процессом (neatCombine.js): он трогает метку,
+        // а веб-сервер по ней пересобирает кэш главной и городских страниц
+        const CACHE_WARM_FILE = path.join(__dirname, '.cache-warm')
+        fs.watchFile(CACHE_WARM_FILE, {interval: 20000}, (current, previous) => {
+            if (current.mtimeMs === previous.mtimeMs) return
+            console.log('[cache] база обновлена — пересобираю страницы')
+            warmPublicPagesCache(app, {log: true}).catch((error) => console.error('[cache]', error))
+        })
     } catch (e) {
         console.log(e)
     }

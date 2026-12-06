@@ -6,6 +6,7 @@ import '../loadEnv.js' // первым: .env должен быть загруж�
 import {open} from "sqlite";
 import sqlite3 from "sqlite3";
 import path from "path";
+import fs from "node:fs";
 import {fileURLToPath} from "url";
 import {getTime, Version, reportAboutUpdate, addReportAboutUpdate, isLocal} from "../constants.js";
 import {_copyXml} from "../new_build/services/_copyXml.js"
@@ -23,6 +24,7 @@ import {sendEmail} from "../post/sendEmail.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DB_PATH = path.resolve(__dirname, '../../database.sqlite')
+const CACHE_WARM_FILE = path.resolve(__dirname, '../../.cache-warm')
 
 const db = await open({
     filename: DB_PATH,
@@ -79,6 +81,14 @@ export async function startUpdate(step = 0) {
     const duration = parseInt((endTime - startTime) / 1000);
     addReportAboutUpdate(`\n::   Общее время обновления сайта ${duration} сек. ::`)
     await db.close();
+
+    // веб-сервер работает отдельным процессом: метка сообщает ему,
+    // что база опубликована и пора пересобрать кэш страниц
+    try {
+        fs.writeFileSync(CACHE_WARM_FILE, String(Date.now()))
+    } catch (error) {
+        console.error('Не удалось записать метку прогрева кэша:', error.message)
+    }
 
     console.log('reportAboutUpdate = ', reportAboutUpdate)
     if (!isLocal) await sendEmail(reportAboutUpdate);

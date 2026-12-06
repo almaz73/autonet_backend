@@ -269,6 +269,13 @@ class CityListService {
         }
     }
 
+    // после публикации новой базы агрегаты надо пересчитать, иначе страницы
+    // соберутся со старыми цифрами из короткого кэша
+    resetAggregateCache() {
+        carCountCache = {at: 0, data: null}
+        catalogStatsCache = {at: 0, data: null}
+    }
+
     // какие записи каталога ещё существуют: в списке сравнения могут быть удалённые авто
     async getExistingCarIds(ids) {
         if (!Array.isArray(ids) || !ids.length) return []

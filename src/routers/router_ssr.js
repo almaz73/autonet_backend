@@ -7,7 +7,7 @@ import * as promoDAO from '../clientBaza/promo/promoDAO.js'
 import {DOCUMENT_LINK_PREFIX, formatFromName} from '../clientBaza/documents/documentFiles.js'
 import {formatFileSize} from '../shared/fileSize.js'
 import {NON_PASSENGER_BODY_TYPES} from '../shared/bodyTypes.js'
-import {manifest_links} from '../constants.js';
+import {manifest_links, refreshManifest} from '../constants.js';
 import {
     MODEL_MIN_CARS,
     CITY_MODEL_MIN_CARS,
@@ -1181,35 +1181,51 @@ async function getCitySlugMap() {
     return Object.fromEntries(links.map((link) => [link.name, link.slug]))
 }
 
-// главная не зависит от посетителя (кроме номера страницы ?new=N):
-// держим готовый HTML минуту(лучше 20 мин), чтобы повторные заходы не повторяли запросы к каталогу
-const HOME_CACHE_TTL = 20 * 60 * 1000
-const HOME_CACHE_LIMIT = 20
-const homeHtmlCache = new Map()
+// главная и страницы городов не зависят от посетителя:
+// держим готовый HTML в памяти и отдаём мгновенно, а после обновления базы пересобираем
+const PAGE_CACHE_TTL = 60 * 60 * 1000
+const PAGE_CACHE_STALE_LIMIT = 24 * 60 * 60 * 1000
+const PAGE_CACHE_LIMIT = 300
+const pageHtmlCache = new Map()
+const pageRefreshes = new Map()
 
-function getCachedHome(key) {
-    const entry = homeHtmlCache.get(key)
+// свежий HTML отдаём сразу; просроченный тоже, но запускаем пересборку в фоне,
+// чтобы посетитель никогда не ждал рендер. Совсем старую запись не отдаём
+function getCachedPage(key) {
+    const entry = pageHtmlCache.get(key)
     if (!entry) return null
-    if (Date.now() - entry.at > HOME_CACHE_TTL) {
-        homeHtmlCache.delete(key)
+    const age = Date.now() - entry.at
+    if (age > PAGE_CACHE_STALE_LIMIT) {
+        pageHtmlCache.delete(key)
         return null
     }
-    return entry.html
+    return {html: entry.html, fresh: age <= PAGE_CACHE_TTL}
 }
 
-function setCachedHome(key, html) {
-    if (homeHtmlCache.size >= HOME_CACHE_LIMIT) {
-        homeHtmlCache.delete(homeHtmlCache.keys().next().value)
+function setCachedPage(key, html) {
+    if (pageHtmlCache.size >= PAGE_CACHE_LIMIT && !pageHtmlCache.has(key)) {
+        pageHtmlCache.delete(pageHtmlCache.keys().next().value)
     }
-    homeHtmlCache.set(key, {at: Date.now(), html})
+    pageHtmlCache.set(key, {at: Date.now(), html})
+}
+
+// каталог обновился: сбрасываем и HTML, и агрегаты, из которых он собран
+export function resetSsrCaches() {
+    pageHtmlCache.clear()
+    landingContext = null
+    landingContextAt = 0
+    landingLinkData = null
+    landingLinkDataAt = 0
+    A_car.resetAggregateCache()
 }
 
 async function indexPage(req, res) {
     // страницы «новых поступлений» (?new=N) кэшируются отдельно
     const cacheKey = req.originalUrl
-    const cachedHome = getCachedHome(cacheKey)
+    const cachedHome = req.cacheBypass ? null : getCachedPage(cacheKey)
     if (cachedHome) {
-        res.type('html').send(cachedHome)
+        if (!cachedHome.fresh) refreshPageInBackground(req.app, {cacheKey, urlPath: cacheKey, handler: indexPage})
+        res.type('html').send(cachedHome.html)
         return res
     }
 
@@ -1312,7 +1328,7 @@ async function indexPage(req, res) {
             if (!res.headersSent) res.status(500).send('Internal Server Error')
             return
         }
-        setCachedHome(cacheKey, html)
+        setCachedPage(cacheKey, html)
         res.type('html').send(html)
     })
     return res
@@ -1347,6 +1363,22 @@ async function cityPage(req, res, next) {
         const queryIndex = req.originalUrl.indexOf('?')
         const query = queryIndex === -1 ? '' : req.originalUrl.slice(queryIndex)
         return res.redirect(301, canonicalPath + query)
+    }
+
+    // query-параметры не меняют содержимое города, но меняют robots — такие запросы мимо кэша
+    const cleanRequest = Object.keys(req.query).length === 0
+    const cacheKey = canonicalPath
+    if (cleanRequest && !req.cacheBypass) {
+        const cachedCity = getCachedPage(cacheKey)
+        if (cachedCity) {
+            if (!cachedCity.fresh) {
+                refreshPageInBackground(req.app, {
+                    cacheKey, urlPath: canonicalPath, handler: cityPage, params: {city: city.slug},
+                })
+            }
+            res.type('html').send(cachedCity.html)
+            return res
+        }
     }
 
     const manifest = manifest_links['cars/index.html']
@@ -1488,6 +1520,14 @@ async function cityPage(req, res, next) {
             breadcrumbSchemaJson,
             carsSchemaJson,
             dealerSchemas,
+        }, (error, html) => {
+            if (error) {
+                console.error('Error rendering city page:', error)
+                if (!res.headersSent) res.status(500).send('Internal Server Error')
+                return
+            }
+            if (cleanRequest) setCachedPage(cacheKey, html)
+            res.type('html').send(html)
         })
     } catch (error) {
         console.error('Error rendering city page:', error)
@@ -2503,5 +2543,132 @@ async function dealerPage(req, res) {
     return res
 }
 
+
+// прогреваем страницы тем же кодом, что и обычные запросы: делаем лёгкие
+// заглушки req/res, а шаблон рендерим через настоящее Express-приложение
+function renderPageToCache(app, {urlPath, handler, params = {}}) {
+    return new Promise((resolve, reject) => {
+        const req = {
+            app,
+            method: 'GET',
+            url: urlPath,
+            originalUrl: urlPath,
+            path: urlPath,
+            query: {},
+            params,
+            headers: {host: '127.0.0.1'},
+            ip: '127.0.0.1',
+            accepts: () => 'html',
+            cacheBypass: true, // рендерим заново, а не отдаём просроченный HTML
+        }
+        let settled = false
+        const done = (result) => {
+            if (settled) return
+            settled = true
+            resolve(result)
+        }
+        const fail = (error) => {
+            if (settled) return
+            settled = true
+            reject(error instanceof Error ? error : new Error(String(error)))
+        }
+        const res = {
+            req,
+            locals: {},
+            statusCode: 200,
+            headersSent: false,
+            status(code) {
+                this.statusCode = Number(code) || this.statusCode
+                return this
+            },
+            type() {
+                return this
+            },
+            set() {
+                return this
+            },
+            setHeader() {
+                return this
+            },
+            redirect(url) {
+                fail(new Error(`редирект на ${url}`))
+                return this
+            },
+            send(html) {
+                done({status: this.statusCode, html: String(html ?? '')})
+                return this
+            },
+            render(view, options, callback) {
+                app.render(view, options, (error, html) => {
+                    if (error) return fail(error)
+                    if (typeof callback === 'function') return callback(null, html)
+                    done({status: this.statusCode, html})
+                })
+            },
+        }
+        Promise.resolve(handler(req, res, (error) => fail(error || new Error('страница не найдена')))).catch(fail)
+    })
+}
+
+// просроченную страницу обновляем в фоне, чтобы посетитель получил ответ сразу
+function refreshPageInBackground(app, target) {
+    if (!app || pageRefreshes.has(target.cacheKey)) return
+    const promise = renderPageToCache(app, target)
+        .then(({status}) => {
+            if (status >= 400) throw new Error(`HTTP ${status}`)
+        })
+        .catch((error) => console.error(`[cache] ${target.urlPath}: ${error.message}`))
+        .finally(() => pageRefreshes.delete(target.cacheKey))
+    pageRefreshes.set(target.cacheKey, promise)
+}
+
+let warmPromise = null
+
+// прогреваем главную и все города с авто; вызывается после обновления базы и на старте сервера
+export function warmPublicPagesCache(app, {log = false} = {}) {
+    if (!app) return Promise.resolve({warmed: 0, total: 0})
+    if (warmPromise) return warmPromise
+    warmPromise = (async () => {
+        const startedAt = Date.now()
+        refreshManifest()
+        resetSsrCaches()
+
+        let cityLinks = []
+        try {
+            cityLinks = await getCityLinks()
+        } catch (error) {
+            console.error('[cache] не удалось получить города для прогрева:', error.message)
+        }
+
+        const targets = [
+            {cacheKey: '/', urlPath: '/', handler: indexPage},
+            ...cityLinks.map((link) => ({
+                cacheKey: '/' + link.slug,
+                urlPath: '/' + link.slug,
+                handler: cityPage,
+                params: {city: link.slug},
+            })),
+        ]
+
+        let warmed = 0
+        for (const target of targets) {
+            try {
+                const {status, html} = await renderPageToCache(app, target)
+                if (status >= 400 || !html) throw new Error(`HTTP ${status}`)
+                warmed++
+            } catch (error) {
+                console.error(`[cache] ${target.urlPath}: ${error.message}`)
+            }
+        }
+
+        if (log) {
+            console.log(`[cache] прогрето ${warmed} из ${targets.length} страниц за ${Date.now() - startedAt} мс`)
+        }
+        return {warmed, total: targets.length}
+    })().finally(() => {
+        warmPromise = null
+    })
+    return warmPromise
+}
 
 export default router;
