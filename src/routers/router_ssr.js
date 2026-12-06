@@ -382,7 +382,8 @@ function landingParentPath(landing) {
         return cityBase || '/cars'
     }
     if (landing.price) return cityBase || '/cars'
-    return cityBase || '/cars'
+    // город без уточнений: родитель — общий каталог, иначе получается 301-петля на себя
+    return '/cars'
 }
 
 // разбор ЧПУ: /cars/<city>[/<body>][/<price>], /cars/<city>/<gearbox>, /cars/<body>[/<price>], страница — последним сегментом
@@ -1930,8 +1931,11 @@ async function renderCarsLanding(res, req, landing) {
         ? (await GetListService.getList({...pathFilters, limit: 1, offset: 0})).totalCount
         : carList.totalCount
 
+    // город без уточнений — это «все авто города»: страница есть у каждого города,
+    // поэтому даже при малом количестве отдаём список, а не 301 на самого себя
+    const isCityOnly = Boolean(landing.city) && !landing.body && !landing.gearbox && !landing.price
     // ниже порога посадочная не нужна: отдаём вес родителю вместе с фильтрами из query
-    if ((landingTotal || 0) < LANDING_MIN_CARS) {
+    if (!isCityOnly && (landingTotal || 0) < LANDING_MIN_CARS) {
         return redirectCars(res, req, landingParentPath(landing), LANDING_FILTER_KEYS)
     }
     if (pageNumber > 0 && !carList.items.length) {
@@ -2026,9 +2030,12 @@ async function renderCarsLanding(res, req, landing) {
         priceTo: landing.price && landing.price.to ? String(landing.price.to) : ''
     }).replaceAll('<', '\\u003c')
 
-    // страницы 2+ и доп. фильтры — продолжение выборки: canonical на первую страницу, noindex
+    // страницы 2+ и доп. фильтры — продолжение выборки: canonical на первую страницу, noindex;
+    // тонкая городская страница тоже не индексируется, но остаётся доступной из ссылки «Смотреть все»
     const canonicalUrl = `${SITE_ORIGIN}${path}`
-    const robots = pageNumber > 0 || hasExtraFilters ? 'noindex, follow' : 'index, follow'
+    const robots = pageNumber > 0 || hasExtraFilters || (isCityOnly && (landingTotal || 0) < LANDING_MIN_CARS)
+        ? 'noindex, follow'
+        : 'index, follow'
 
     const viewMatch = /(?:^|;\s*)TYPE_VIEW=(dot8|dot4|dot1)/.exec(req.headers.cookie || '')
     const viewClass = viewMatch ? viewMatch[1] : 'dot8'

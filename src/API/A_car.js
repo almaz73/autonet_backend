@@ -363,7 +363,8 @@ class CityListService {
         }
     }
 
-    // цифры для городской страницы: сколько авто с фото, диапазон цен и годов
+    // цифры для городской страницы: считаем все авто города, как и каталог
+    // (без фото тоже показываем — карточка подставит заглушку)
     async getCityCatalogStats(city) {
         const db = global.db
         try {
@@ -375,8 +376,7 @@ class CityListService {
                        MIN(CASE WHEN prop_year > 0 THEN prop_year END) as yearFrom,
                        MAX(CASE WHEN prop_year > 0 THEN prop_year END) as yearTo
                 FROM a_car
-                WHERE UPPER(prop_city) = UPPER(?)
-                  AND images IS NOT NULL AND images != ''`, [city])
+                WHERE UPPER(prop_city) = UPPER(?)`, [city])
         } catch (error) {
             console.error('Error retrieving city catalog stats:', error.message);
             throw error
@@ -393,7 +393,6 @@ class CityListService {
                 FROM a_car
                 WHERE UPPER(prop_city) = UPPER(?)
                   AND prop_brand IS NOT NULL AND prop_brand != ''
-                  AND images IS NOT NULL AND images != ''
                 GROUP BY prop_brand
                 ORDER BY count DESC, prop_brand ASC
                 LIMIT ?`, [city, limit])
@@ -403,10 +402,10 @@ class CityListService {
         }
     }
 
-    // витрина города: только авто этого города, с фото, новые записи первыми
+    // витрина города: все авто этого города, новые записи первыми
     async getCityCars(city, limit = 20, offset = 0) {
         const db = global.db
-        const where = `UPPER(ac.prop_city) = UPPER(?) AND ac.images IS NOT NULL AND ac.images != ''`
+        const where = `UPPER(ac.prop_city) = UPPER(?)`
         try {
             // language=SQLite
             const items = await db.all(`
@@ -445,9 +444,8 @@ class CityListService {
                         if (el.gearboxType === 'Робот') el.gearboxType = 'AMT'
                         if (el.gearboxType === 'Вариатор') el.gearboxType = 'CVT'
                     }
-                    el.images = el.images ? el.images.split(',').map(url => url.trim()) : []
-                    el.images.length = 5
-                    el.images = el.images.map(item => '/pub_auto/' + item.split('/').pop().split('.')[0] + '_small.webp')
+                    const parsed = el.images ? el.images.split(',').map(url => url.trim()).filter(Boolean) : []
+                    el.images = parsed.map(item => '/pub_auto/' + item.split('/').pop().split('.')[0] + '_small.webp')
                 } catch (error) {
                     console.error('Error parsing images for car ID ' + el.id + ':', error.message)
                     el.images = []
