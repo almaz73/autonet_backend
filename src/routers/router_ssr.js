@@ -30,6 +30,7 @@ import {
     PRICE_BY_SLUG
 } from '../shared/filterLandings.js';
 import GetListService from "../API/GetListService.js";
+import {sendGone} from '../shared/gonePage.js'
 // import {seoRedirects} from "./htaccess_middleware.js"
 
 const router = new Router()
@@ -75,16 +76,16 @@ function findCluster(index, value) {
 }
 
 // куда вести удалённую карточку: посадочная модели — ближайшая живая страница
-// с такими же авто. Модели нет или она тонкая — страница бренда, бренда нет — каталог.
-// 301 на релевантную страницу сохраняет ссылочный вес и не выглядит как 404 для роботов
+// с такими же авто. Модели нет или она тонкая — страница бренда.
+// Нет и бренда — null: адрес считается мусором и получает 410
 async function deletedCarTarget(rawBrand, rawModel) {
     const brandCanonical = brandSlug(rawBrand)
-    if (!brandCanonical) return '/cars'
+    if (!brandCanonical) return null
 
     try {
         const brands = await A_car.getCarCount()
         const brand = brands.find(item => item.name && brandSlug(item.name) === brandCanonical && Number(item.count) > 0)
-        if (!brand) return '/cars'
+        if (!brand) return null
 
         const modelIndex = buildModelClusters(await A_car.getModelCounts(brand.name))
         const cluster = findCluster(modelIndex, rawModel)
@@ -92,7 +93,7 @@ async function deletedCarTarget(rawBrand, rawModel) {
         return `/cars/${brandCanonical}`
     } catch (error) {
         console.error('Error resolving deleted car target:', error)
-        return '/cars'
+        return null
     }
 }
 
@@ -1137,8 +1138,8 @@ router.get('/cars/:number(\\d+)/:brand([^/]+)', carsList);  // /cars/<N>/<brand>
 router.get('/cars/:number(\\d+)/:brand([^/]+)/:model([^/]+)', carsList);  // /cars/<N>/<brand>/<model>
 router.get('/cars/:number(\\d+)/:brand([^/]+)/:model([^/]+)/:city([a-z][a-z0-9-]*)', carsList); // /cars/<N>/<brand>/<model>/<city>
 
-router.get('/reserve', legacyReserve);                      // Старое бронирование /reserve?vin=... → карточка или каталог
-router.get('/cars/car.html', legacyCarPage);                // Старые ссылки /cars/car.html?id=... → 301 в каталог
+router.get('/reserve', legacyReserve);                      // Старое бронирование /reserve?vin=... → карточка или 410
+router.get('/cars/car.html', legacyCarPage);                // Старые ссылки /cars/car.html?id=... → 410
 
 // фильтровые посадочные матрицы: /cars/kazan, /cars/kazan/crossover/do-2-mln, /cars/kazan/avtomat.
 // бренд важнее совпадения slug'ов: неподходящий путь carsLanding отдаёт следующему маршруту
@@ -1689,6 +1690,9 @@ async function carsList(req, res, next) {
         + (citySlug ? `/${citySlug}` : '')
     let page = ''
     const ssr_page_total = Math.ceil(carList.totalCount / 20)
+    // старая постраничная нумерация за пределами выборки (/cars/105, /cars/214774):
+    // пустая 200-страница копила бы мусор в индексе — отдаём 410
+    if (pageNumber > 0 && pageNumber >= ssr_page_total) return sendGone(res)
     if (carList.items.length) {
         for (let i = 1; i <= ssr_page_total; i++) {
             const href = i === 1 ? `/cars${pagerTail}` : `/cars/${i - 1}${pagerTail}`
@@ -2339,9 +2343,9 @@ function buildBreadcrumbSchema(items, pageUrl = '') {
 }
 
 // устаревшие адреса /cars/car.html?id=<uuid> остались в поисковой выдаче:
-// 301 в каталог сохраняет вес ссылок, которые иначе терялись на 410 Gone
+// 410 Gone удаляет их из индекса быстрее, чем редирект в каталог
 function legacyCarPage(req, res) {
-    return res.redirect(301, '/cars')
+    return sendGone(res)
 }
 
 async function carAlone(req, res) {
@@ -2366,9 +2370,12 @@ async function carAlone(req, res) {
 
         let carData = await A_car.getAutoByLinkId(linkId)
 
-        // авто удалено из системы: 301 на живую посадочную модели или бренда вместо 410 —
-        // редирект сохраняет поисковый трафик и передаёт вес релевантной странице
-        if (!carData) return res.redirect(301, await deletedCarTarget(brand, model))
+        // авто удалено: 301 на живую посадочную модели или бренда; релевантной нет — 410,
+        // чтобы адрес уходил из индекса, а не копился редиректами в каталог
+        if (!carData) {
+            const target = await deletedCarTarget(brand, model)
+            return target ? res.redirect(301, target) : sendGone(res)
+        }
 
         // один канонический адрес карточки: бренд и модель в нижнем регистре, как у посадочных.
         // строчные варианты и старые адреса вида /cars/VAZ(LADA)/... уходят сюда одним 301
@@ -2446,7 +2453,7 @@ async function carAlone(req, res) {
 }
 
 // старый сайт открывал бронирование по VIN: /reserve?vin=... — так индексировалась бОльшая часть сайта.
-// авто ещё в продаже → 301 на карточку, удалено → 301 в каталог: редирект сохраняет поисковый трафик
+// авто ещё в продаже → 301 на карточку, иначе 410: адрес уходит из индекса
 async function legacyReserve(req, res, next) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next()
 
@@ -2466,7 +2473,7 @@ async function legacyReserve(req, res, next) {
         return res.redirect(301, carPath(car.brand, car.model, car.linkId))
     }
 
-    return res.redirect(301, '/cars')
+    return sendGone(res)
 }
 
 async function buyoutPage(req, res) {

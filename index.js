@@ -19,6 +19,7 @@ import {generationPagesForPromo} from "./src/clientBaza/promo/generationPagesFor
 import Controllers from "./src/xml_import/Controllers.js";
 import {routerAdminJs, adminJs, adminLoginRateLimit} from './src/admin/in_admin.options.js'
 import {refreshManifest} from './src/constants.js'
+import {sendGone} from './src/shared/gonePage.js'
 
 const app = express()
 const isProduction = process.env.NODE_ENV === 'production'
@@ -156,20 +157,22 @@ app.use((req, res, next) => {
 //     res.redirect(301, `/new-cars/${query}`)
 // })
 
-// старые рекламные ссылки на витрину с этими параметрами ведут на общий каталог;
-// остальные параметры (в т.ч. фильтр) не трогаем
+// старые рекламные ссылки на витрину и постраничная навигация прошлого сайта:
+// такие адреса мусорные — 410, чтобы уходили из индекса; остальные параметры (в т.ч. фильтр) не трогаем
 const CARS_LEGACY_QUERY_PARAMS = [
-    'pm_source', 'pm_block', 'pm_position', 'external-test-ids', 'yclid', 'a', 'update',
+    'pm_source', 'pm_block', 'pm_position', 'external-test-ids', 'a', 'update',
 ]
-// постраничная навигация старого сайта: PAGEN_1, PAGEN_2 и т.д.
-const isLegacyCarsParam = (key) => CARS_LEGACY_QUERY_PARAMS.includes(key) || /^PAGEN_\d+$/i.test(key)
 app.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next()
-    // адреса старого сайта на PHP
-    if (req.path.toLowerCase().includes('.php')) return res.redirect(301, '/cars')
+    // адреса старого сайта на PHP — 410
+    if (req.path.toLowerCase().includes('.php')) return sendGone(res)
     if (!req.path.startsWith('/cars')) return next()
-    if (!Object.keys(req.query).some(isLegacyCarsParam)) return next()
-    res.redirect(301, '/cars')
+    const keys = Object.keys(req.query)
+    // yclid Яндекс.Директ подставляет в ссылку объявления при клике: 410 сломал бы живую рекламу,
+    // поэтому такой переход сохраняем — 301 на каталог без метки
+    if (keys.includes('yclid')) return res.redirect(301, '/cars')
+    if (keys.some(key => CARS_LEGACY_QUERY_PARAMS.includes(key) || /^PAGEN_\d+$/i.test(key))) return sendGone(res)
+    return next()
 })
 
 // robots.txt отдаём из бэкенда, чтобы файл не зависел от сборки фронтенда

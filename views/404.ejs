@@ -4,7 +4,7 @@
     <link rel='icon' type='image/svg+xml' sizes='any' href='/st/favicon.svg'>
     <meta name='viewport' content='width=device-width, initial-scale=1.0'/>
     <meta http-equiv='X-UA-Compatible' content='IE=edge'>
-    <title>Страница не найдена (404) - Автосеть.РФ</title>
+    <title><%= locals.gone ? 'Страница удалена (410) - Автосеть.РФ' : 'Страница не найдена (404) - Автосеть.РФ' %></title>
     <meta http-equiv='Content-Type' content='text/html; charset=UTF-8'>
     <meta name='robots' content='noindex'>
     <style>
@@ -66,7 +66,7 @@
 <% } %>
 
 
-<p>К сожалению, запрашиваемая страница не найдена.</p>
+<p><%= locals.gone ? 'Эта страница удалена: такого адреса больше нет на сайте.' : 'К сожалению, запрашиваемая страница не найдена.' %></p>
 <p>Перейти на <a href="/">главную страницу</a></p>
 
 <nav class='main-nav__nav' style='margin-top: 100px'>
