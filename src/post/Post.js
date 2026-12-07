@@ -1,5 +1,5 @@
 import {transporter} from "./nodemailer.js";
-import {transporterYandex} from "./nodemailerYandex.js";
+import {transporterYandex, yandexFrom} from "./nodemailerYandex.js";
 import {receivedDataTypes} from "../constants.js";
 import {addEmailToDatabase} from "../clientBaza/listEmailsFromForms/listClientEmails.js"
 
@@ -17,7 +17,7 @@ class Post {
             const isDeveloperFeedback = receivedData.type === DEVELOPER_FEEDBACK_TYPE
 
             let result = await transporterYandex.sendMail({
-                from: 'almaz73@yandex.ru',
+                from: yandexFrom,
                 to: isDeveloperFeedback
                     ? DEVELOPER_FEEDBACK_RECIPIENTS
                     : 'info@cartat.ru, almaz73@yandex.ru',//'almaz73@gmail.com',
@@ -57,7 +57,7 @@ class Post {
 
             // Prepare email with attachment
             let mailOptions = {
-                from: 'almaz73@yandex.ru',
+                from: yandexFrom,
                 to: 'info@cartat.ru, almaz73@yandex.ru',//'autoset_info@cartat.ru',
                 subject: receivedDataTypes[receivedData.type],
                 text: receivedData.text,

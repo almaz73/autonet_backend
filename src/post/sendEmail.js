@@ -1,9 +1,9 @@
-import {transporterYandex} from "./nodemailerYandex.js";
+import {transporterYandex, yandexFrom} from "./nodemailerYandex.js";
 import {transporter} from "./nodemailer.js";
 
 export async function sendEmail(text) {
     await transporterYandex.sendMail({
-        from: 'almaz73@yandex.ru',
+        from: yandexFrom,
         to: 'almaz73@gmail.com',
         subject: 'ОТЧЕТ ПО ОБНОВЛЕНИЮ',
         text: text

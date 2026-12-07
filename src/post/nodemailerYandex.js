@@ -8,6 +8,10 @@ if (!yandexUser || !yandexPass) {
     console.warn('SMTP_YANDEX_USER/SMTP_YANDEX_PASS не заданы в .env — отправка писем через Яндекс работать не будет')
 }
 
+// Яндекс разрешает отправку только с адреса, которому принадлежит SMTP-логин:
+// при смене ящика в .env жёстко прописанный From даёт 550 Sender address rejected
+export const yandexFrom = yandexUser || 'autonet.rf@yandex.com'
+
 export const transporterYandex = nodemailer.createTransport({
     service: 'yandex',
     host: 'smtp.yandex.ru',

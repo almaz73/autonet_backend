@@ -2,7 +2,7 @@
 // Фильтр храним как путь каталога (/cars/... + query), почта — в client.sqlite.
 // Письма шлём через тот же Яндекс-транспорт, что и заявки с форм.
 import {randomBytes} from 'node:crypto'
-import {transporterYandex} from '../post/nodemailerYandex.js'
+import {transporterYandex, yandexFrom} from '../post/nodemailerYandex.js'
 import {subscription, dbReady} from '../clientBaza/db.js'
 import A_car from '../API/A_car.js'
 import GetListService from '../API/GetListService.js'
@@ -21,7 +21,8 @@ const FILTER_PREFIX = '/cars'
 const MAX_FILTER_LENGTH = 500
 const MAX_EMAIL_LENGTH = 200
 // const EMAIL_FROM = 'almaz73@yandex.ru'
-const EMAIL_FROM = 'autonet.rf@yandex.com'
+// отправитель обязан совпадать с SMTP-логином, иначе Яндекс отбивает письмо 550
+const EMAIL_FROM = yandexFrom
 
 // сколько авто смотрим, чтобы понять, появились ли новые, и сколько показываем в письме
 const DIGEST_SCAN_LIMIT = 50
