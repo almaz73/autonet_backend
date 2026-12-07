@@ -129,6 +129,25 @@ app.use((req, res, next) => {
     res.redirect(301, dirPath + query)
 })
 
+// старые сборки оставили в индексе адреса с кириллическими буквами внутри латинского слага
+// (/services/shinnyy-сentr/ — «с» кириллическая): 301 на канонический латинский адрес
+const PATH_ALIASES = new Map([
+    ['/services/shinnyy-сentr', '/services/shinnyy-centr/'],
+])
+app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next()
+    let pathname
+    try {
+        pathname = decodeURIComponent(req.path).toLowerCase()
+    } catch {
+        return next() // битая процентная кодировка — пусть решает 404
+    }
+    const target = PATH_ALIASES.get(pathname.replace(/\/+$/, ''))
+    if (!target) return next()
+    const query = req.originalUrl.slice(req.path.length)
+    res.redirect(301, target + query)
+})
+
 // страница новых автомобилей переехала: старый адрес /newCars/ ведёт на /new-cars/
 // app.use((req, res, next) => {
 //     if (req.method !== 'GET' && req.method !== 'HEAD') return next()
