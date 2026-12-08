@@ -115,9 +115,11 @@
                     </div>
                 </span>
 
-                <span class='coin' title="Сортировать по цене">
-                    <span><span class='coin__text'>Сортировать по цене</span> <img class='coin__arrow'
-                     src="/st/svg/arrow-down.svg" alt="" loading="lazy" width='10' style="display: none"></span>
+                <% const coinActive = priceOrder === true || priceOrder === false %>
+                <% const coinText = priceOrder === true ? 'Цена по убыванию' : priceOrder === false ? 'Цена по возрастанию' : 'Сортировать по цене' %>
+                <span class='coin<% if (coinActive) { %> coin--active<% } %>' title="<%= coinText %>">
+                    <span><span class='coin__text'><%= coinText %></span> <img class='coin__arrow'
+                     src="/st/svg/arrow-down.svg" alt="" loading="lazy" width='10'<% if (!coinActive) { %> style="display: none"<% } else if (priceOrder === false) { %> style="transform: rotate(180deg)"<% } %>></span>
                 </span>
             </span>
         </div>

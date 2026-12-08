@@ -1669,6 +1669,8 @@ async function carsList(req, res, next) {
     if (cluster) delete filters.modelId
     if (cityName) filters.city = cityName
     const brandFilter = brandDbName
+    // витрина по умолчанию — «Цена по возрастанию»; адрес может задать обратный порядок
+    if (filters.priceOrder === undefined) filters.priceOrder = 'false'
 
     const carList = await GetListService.getList({
         ...filters,
@@ -1681,7 +1683,9 @@ async function carsList(req, res, next) {
     const carsView = buildCarsView(carList.items)
     const isModelPage = Boolean(cluster)
     const isCityPage = Boolean(citySlug)
-    const filterActive = Boolean(brandFilter || isModelPage || Object.keys(filters).length)
+    // сортировка — не фильтр: дефолтный priceOrder не прячет блок марок
+    const filterActive = Boolean(brandFilter || isModelPage
+        || Object.keys(filters).some(key => key !== 'priceOrder'))
 
     let vitrinaName = 'Автомобили'
     if (isModelPage) {
@@ -1846,6 +1850,7 @@ async function carsList(req, res, next) {
         vitrinaIntro,
         filterActive,
         viewClass,
+        priceOrder: filters.priceOrder === 'true',
         page,
         brand: brandCanonical,
         brandName: brandFilter,
@@ -1928,6 +1933,8 @@ async function renderCarsLanding(res, req, landing) {
         if (req.query[key] !== undefined && req.query[key] !== '') filters[key] = req.query[key]
     }
     const hasExtraFilters = Object.keys(filters).length > Object.keys(pathFilters).length
+    // витрина по умолчанию — «Цена по возрастанию»; адрес может задать обратный порядок
+    if (filters.priceOrder === undefined) filters.priceOrder = 'false'
 
     const carList = await GetListService.getList({
         ...filters,
@@ -2063,6 +2070,7 @@ async function renderCarsLanding(res, req, landing) {
         vitrinaIntro,
         filterActive: true,
         viewClass,
+        priceOrder: filters.priceOrder === 'true',
         page,
         brand: '',
         brandName: '',
