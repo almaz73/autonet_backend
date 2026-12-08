@@ -1637,6 +1637,8 @@ async function carsList(req, res, next) {
 
     // модель канонически живёт в пути: /cars/kia?modelId=... → /cars/kia/rio
     let cluster = null
+    // тонкая модель остаётся фильтром в query — её имя нужно для title страницы бренда
+    let queryModelLabel = ''
     if (rawModel) {
         cluster = findCluster(await getModelIndex(), rawModel)
         // такой модели у бренда нет — это не посадочная, возвращаем на бренд
@@ -1655,6 +1657,8 @@ async function carsList(req, res, next) {
             if (target && target.count >= MODEL_MIN_CARS) {
                 return redirectCars(res, req, `${pagePrefix}/${brandCanonical}/${target.slug}`, ['brand', 'modelId', 'model'])
             }
+            // подпись в title — только если модель реально фильтрует список (по section id)
+            if (target && queryModelId) queryModelLabel = target.display
         }
     }
 
@@ -1793,7 +1797,12 @@ async function carsList(req, res, next) {
         title = `Купить ${brandFilter} ${cluster.display} с пробегом${where} — ${carList.totalCount} авто в наличии`
         description = `${brandFilter} ${cluster.display} с пробегом${where}: ${carList.totalCount} ${pluralCars(carList.totalCount)} в наличии${priceFrom}${priceTo}${years}. Проверенные авто в автосалонах Автосеть.РФ. ☎ 8-800-500-11-56.`
     } else if (brandFilter) {
-        title = `Купить ${brandFilter} с пробегом — ${formatPrice(carList.totalCount)} авто в наличии`
+        // модель и город могли остаться фильтрами в query — добавляем их в title, если распознаны
+        const modelLabel = cluster ? cluster.display : queryModelLabel
+        const cityLabel = cityName || (cityQuery ? cityQuery.name : '')
+        const modelPart = modelLabel ? ` ${modelLabel}` : ''
+        const cityPart = cityLabel ? ' ' + cityIn(cityLabel) : ''
+        title = `Купить ${brandFilter}${modelPart} с пробегом${cityPart} — ${formatPrice(carList.totalCount)} авто в наличии`
         description = `Купить ${brandFilter} с пробегом: ${formatPrice(carList.totalCount)} авто в наличии, цены, фото и характеристики. Проверенные автомобили в автосалонах Автосеть.РФ. ☎ 8-800-500-11-56.`
     } else {
         const priceRange = catalogStats && Number(catalogStats.priceFrom) > 0 && Number(catalogStats.priceTo) > 0
