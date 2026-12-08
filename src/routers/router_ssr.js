@@ -454,9 +454,10 @@ async function matchLandingQuery(query) {
     if (!keys.length || keys.some(key => !allowed.has(key))) return null
     const ctx = await getLandingContext()
 
-    const cityName = String(query.city || '').trim()
-    const city = cityName ? ctx.cities.get(catalogSlug(cityName)) : null
-    if (cityName && (!city || city.name !== cityName)) return null
+    // в query город приходит латиницей (?city=kazan) или уже кириллицей — оба вида узнаём по слагу
+    const cityQuery = String(query.city || '').trim()
+    const city = cityQuery ? ctx.cities.get(catalogSlug(cityQuery)) : null
+    if (cityQuery && !city) return null
 
     const bodyTitle = String(query.bodyType || '').trim()
     const body = bodyTitle ? [...ctx.bodies.values()].find(item => item.title === bodyTitle) : null
@@ -1618,6 +1619,12 @@ async function carsList(req, res, next) {
     const queryCityRaw = q('city')
     // «Все» — это отсутствие фильтра по городу, а не город: такой адрес не канон
     const queryCity = queryCityRaw === 'Все' ? '' : queryCityRaw
+    // в адресе город латиницей: ?city=kazan → «Казань» для фильтра, подписи и запроса к базе
+    let cityQuery = null
+    if (queryCity) {
+        const ctx = await getLandingContext().catch(() => null)
+        cityQuery = ctx ? ctx.cities.get(catalogSlug(queryCity)) || null : null
+    }
     if (rawCity) {
         const city = cluster ? (await getCityIndex()).get(catalogSlug(rawCity)) : null
         // город неизвестен — возможно, это карточка авто со старым linkId
@@ -1654,6 +1661,17 @@ async function carsList(req, res, next) {
     const duplicatePathQuery = dropKeys.some(key => req.query[key] !== undefined)
     if (req.path !== canonicalPath || duplicatePathQuery) return redirectCars(res, req, canonicalPath, dropKeys)
 
+    // кириллица в query-городе — дубль канона: /cars?city=Казань → /cars?city=kazan
+    if (cityQuery && !citySlug && queryCityRaw !== cityQuery.slug) {
+        const params = new URLSearchParams()
+        for (const [key, value] of Object.entries(req.query)) {
+            if (key === 'city' || value === undefined || value === '') continue
+            params.set(key, Array.isArray(value) ? value.join(',') : value)
+        }
+        params.set('city', cityQuery.slug)
+        return res.redirect(301, canonicalPath + '?' + params.toString())
+    }
+
     const carCount = allBrands.slice(0, 20)
     carCount.forEach(el => {
         el.latBrand = brandSlug(el.name)
@@ -1668,6 +1686,7 @@ async function carsList(req, res, next) {
     if (filters.city === 'Все') delete filters.city
     if (cluster) delete filters.modelId
     if (cityName) filters.city = cityName
+    else if (cityQuery) filters.city = cityQuery.name
     const brandFilter = brandDbName
     // витрина по умолчанию — «Цена по возрастанию»; адрес может задать обратный порядок
     if (filters.priceOrder === undefined) filters.priceOrder = 'false'
@@ -1867,6 +1886,7 @@ async function carsList(req, res, next) {
         ssr_page: pageNumber, ssr_page_total, ssr_brandSearch, ssr_brandSlug: brandCanonical,
         ssr_modelSlug: modelSlugValue, ssr_modelName: cluster ? cluster.display : '',
         ssr_citySlug: citySlug, ssr_cityName: cityName,
+        ssr_cityFilterName: cityName || (cityQuery ? cityQuery.name : ''),
         ssrModelsJson: JSON.stringify(cluster ? cluster.models : []).replaceAll('<', '\\u003c'),
         title, description, canonicalUrl, robots
     })
@@ -2087,6 +2107,7 @@ async function renderCarsLanding(res, req, landing) {
         ssr_page: pageNumber, ssr_page_total, ssr_brandSearch: '', ssr_brandSlug: '',
         ssr_modelSlug: '', ssr_modelName: '',
         ssr_citySlug: landing.city ? landing.city.slug : '', ssr_cityName: cityName,
+        ssr_cityFilterName: cityName,
         ssrModelsJson: '[]',
         title, description, canonicalUrl, robots
     })

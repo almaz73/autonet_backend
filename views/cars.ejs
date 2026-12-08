@@ -41,6 +41,8 @@
         var ssr_modelName = '<%- ssr_modelName %>'
         var ssr_citySlug = '<%- ssr_citySlug %>'
         var ssr_cityName = '<%- ssr_cityName %>'
+        // кириллическое имя города из query (?city=kazan), чтобы фильтр показал «Казань»
+        var ssr_cityFilterName = '<%- ssr_cityFilterName %>'
         // имя города → слаг: переключатель города ведёт на страницу выбранного города
         window.ssr_citySlugs = <%- JSON.stringify(citySlugs).replaceAll('<', '\\u003c') %>;
         window.ssr_landing = <%- landingJson %>;

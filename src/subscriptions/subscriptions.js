@@ -159,6 +159,13 @@ async function resolveModelCity(context, brandName, cluster, slug) {
     return city ? city.name : ''
 }
 
+// город в query приходит латиницей (?city=kazan), а GetListService ждёт кириллическое имя
+function resolveQueryCity(context, value) {
+    if (!value) return ''
+    const city = context.cities.get(catalogSlug(value))
+    return city ? city.name : ''
+}
+
 /**
  * Разбирает адрес фильтра в параметры GetListService.
  * Понимает витрины бренда/модели (/cars/kia/rio/kazan) и матричные посадочные
@@ -202,6 +209,15 @@ export async function resolveFilter(filterUrl, context) {
             filters.city = cityName
         }
 
+        // город мог остаться в query, если в нём мало машин для отдельной посадочной
+        if (!info.cityName && filters.city) {
+            const cityName = await resolveModelCity(ctx, brandName, cluster, filters.city)
+            if (cityName) {
+                info.cityName = cityName
+                filters.city = cityName
+            }
+        }
+
         return {normalized, filters, ...info}
     }
 
@@ -239,7 +255,15 @@ export async function resolveFilter(filterUrl, context) {
     // обычный каталог без пути: все фильтры в query
     if (!city && !body) {
         if (segments.length) return null
-        return {normalized, filters: queryFilters(url, new Set()), ...info}
+        const plainFilters = queryFilters(url, new Set())
+        if (plainFilters.city) {
+            const cityName = resolveQueryCity(ctx, plainFilters.city)
+            if (cityName) {
+                info.cityName = cityName
+                plainFilters.city = cityName
+            }
+        }
+        return {normalized, filters: plainFilters, ...info}
     }
 
     filters = queryFilters(url, LANDING_FILTER_KEYS)
