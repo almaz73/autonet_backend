@@ -612,9 +612,14 @@ function findChunk(prefix, ext) {
     return {}
 }
 
-// число общих чанков в манифесте меняется от сборки к сборке — не завязываемся на индексы
-function manifestImports(manifest) {
-    return (manifest && manifest.imports ? manifest.imports : []).map((file) => String(file).replace(/^\/+/, ''))
+// imports в манифесте — это ключи чанков (например «_main-abc.js»), а не имена файлов;
+// шаблоны сами добавляют /assets/, поэтому отдаём путь внутри assets из записи манифеста
+function manifestImports(manifest, manifestAll = manifest_links) {
+    return (manifest && manifest.imports ? manifest.imports : []).map((key) => {
+        const entry = manifestAll && manifestAll[key]
+        const file = entry && entry.file ? entry.file : String(key)
+        return file.replace(/^\/+/, '').replace(/^assets\//, '')
+    })
 }
 
 // общий чанк стилей: новая сборка Vite отдаёт его отдельным CSS-энтри,
