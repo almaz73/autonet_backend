@@ -1136,6 +1136,57 @@ router.use((req, res, next) => {
     return next()
 })
 
+// старые адреса городов кириллицей — 301 на латинский канон, чтобы не терять индексацию:
+// /казань → /kazan, /cars/казань → /cars/kazan, /cars/казань/седан → /cars/kazan/седан,
+// /cars/kia/rio/казань → /cars/kia/rio/kazan. Бренды и кузова не трогаем.
+router.use(async (req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next()
+    // не-ASCII в пути приходит percent-encoded: без «%» кириллицы быть не может
+    if (!req.path.includes('%')) return next()
+    let decoded
+    try {
+        decoded = decodeURIComponent(req.path)
+    } catch {
+        return next()
+    }
+    if (!/[А-ЯЁа-яё]/.test(decoded)) return next()
+
+    const segments = decoded.split('/').filter(Boolean)
+    const candidates = []
+    if (segments[0] === 'cars') {
+        if (segments.length >= 2) candidates.push(1)                 // /cars/<город>[/…]
+        if (segments.length >= 3) candidates.push(segments.length - 1) // /cars/<бренд>/<модель>/<город>
+    } else if (segments.length === 1) {
+        candidates.push(0)                                            // /<город>
+    }
+
+    let cityIndex = -1
+    let city = null
+    if (candidates.length) {
+        const ctx = await getLandingContext().catch(() => null)
+        if (ctx) {
+            for (const index of candidates) {
+                const segment = segments[index] || ''
+                if (!/[А-ЯЁа-яё]/.test(segment)) continue
+                const found = ctx.cities.get(catalogSlug(segment))
+                if (found) {
+                    cityIndex = index
+                    city = found
+                    break
+                }
+            }
+        }
+    }
+    if (cityIndex < 0) return next()
+
+    const translated = segments.slice()
+    translated[cityIndex] = city.slug
+    const location = '/' + translated.map(encodeURIComponent).join('/')
+    const queryIndex = req.originalUrl.indexOf('?')
+    const query = queryIndex === -1 ? '' : req.originalUrl.slice(queryIndex)
+    return res.redirect(301, location + query)
+})
+
 router.get('/', indexPage);                                 // Главная страница
 
 router.get('/cars', carsList);                              // Страница витрины /cars
