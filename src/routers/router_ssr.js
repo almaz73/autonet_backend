@@ -791,8 +791,8 @@ const newsImageSrc = (value) => {
     return `/st/photo/news/${src}`
 }
 
-// в карточке списка отдаём миниатюру 800px, оригинал остаётся для страницы статьи
-const newsListImageSrc = (value) => {
+// узким экранам хватает миниатюры 800px, оригинал остаётся для широких
+const newsThumbSrc = (value) => {
     const src = newsImageSrc(value)
     const match = src.match(/^\/st\/photo\/news\/([^/?#]+)\.webp$/)
     if (!match) return src
@@ -839,7 +839,7 @@ async function newsList(req, res) {
             ...pageAssets(),
             items: rows.map((row) => ({
                 ...row,
-                image: newsListImageSrc(row.image),
+                image: newsThumbSrc(row.image),
                 dateText: formatNewsDate(row.date),
             })),
             currentPage: requestedPage,
@@ -893,6 +893,7 @@ async function newsPage(req, res) {
             description: row.description || row.announce || '',
             content,
             image: newsImageSrc(row.image),
+            imageThumb: newsThumbSrc(row.image),
             ogImage: newsImageAbsolute(row.image),
             canonical: `${SITE_ORIGIN}${row.url}`,
         })

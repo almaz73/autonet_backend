@@ -41,7 +41,9 @@
     </div>
 
     <% if (image) { %>
-    <img src='<%= image %>'
+    <img src='<%= imageThumb %>'
+         <% if (imageThumb !== image) { %>srcset='<%= imageThumb %> 800w, <%= image %> 1600w'
+         sizes='(max-width: 1200px) 100vw, 1200px'<% } %>
          fetchpriority='high'
          title='<%= name %>'
          alt='<%= name %>'>
