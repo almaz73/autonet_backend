@@ -45,9 +45,9 @@
         <% if (!items.length) { %>
         <p class='page_padding_20'>Пока нет опубликованных статей.</p>
         <% } %>
-        <% items.forEach(item => { %>
+        <% items.forEach((item, index) => { %>
         <div class="news-card">
-            <a href="<%= item.url %>"><img src="<%= item.image %>" alt="<%= item.name %>" loading="lazy"></a>
+            <a href="<%= item.url %>"><img src="<%= item.image %>" alt="<%= item.name %>" <% if (index === 0) { %>loading="eager" fetchpriority="high"<% } else { %>loading="lazy"<% } %>></a>
             <div class="news-content">
                 <h3><%= item.name %></h3>
                 <p>

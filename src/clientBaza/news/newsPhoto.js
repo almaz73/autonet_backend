@@ -22,6 +22,13 @@ export async function saveNewsPhoto(id, buffer) {
 
     await fs.promises.writeFile(path.join(FolderNewsPhotos, fileName), processed)
 
+    // карточка списка показывает фото шириной ~380px — отдельная миниатюра экономит трафик
+    const thumb = await sharp(processed)
+        .resize({width: 800, withoutEnlargement: true})
+        .webp({quality: 75, effort: 6})
+        .toBuffer()
+    await fs.promises.writeFile(path.join(FolderNewsPhotos, fileName.replace(/\.webp$/, '_l.webp')), thumb)
+
     const previous = item.image
     const url = `${PUBLIC_DIR}/${fileName}`
     await item.update({image: url})
@@ -38,4 +45,5 @@ export async function removeNewsPhoto(image) {
 
     const filePath = path.join(FolderNewsPhotos, path.basename(image))
     await fs.promises.unlink(filePath).catch(() => {})
+    await fs.promises.unlink(filePath.replace(/\.webp$/, '_l.webp')).catch(() => {})
 }

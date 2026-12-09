@@ -1,4 +1,6 @@
 import Router from 'express'
+import fs from 'node:fs'
+import path from 'node:path'
 import zlib from 'node:zlib'
 import {Op} from 'sequelize'
 import A_car from "../API/A_car.js";
@@ -7,7 +9,7 @@ import * as promoDAO from '../clientBaza/promo/promoDAO.js'
 import {DOCUMENT_LINK_PREFIX, formatFromName} from '../clientBaza/documents/documentFiles.js'
 import {formatFileSize} from '../shared/fileSize.js'
 import {NON_PASSENGER_BODY_TYPES} from '../shared/bodyTypes.js'
-import {manifest_links, refreshManifest} from '../constants.js';
+import {FolderNewsPhotos, manifest_links, refreshManifest} from '../constants.js';
 import {
     MODEL_MIN_CARS,
     CITY_MODEL_MIN_CARS,
@@ -789,6 +791,15 @@ const newsImageSrc = (value) => {
     return `/st/photo/news/${src}`
 }
 
+// в карточке списка отдаём миниатюру 800px, оригинал остаётся для страницы статьи
+const newsListImageSrc = (value) => {
+    const src = newsImageSrc(value)
+    const match = src.match(/^\/st\/photo\/news\/([^/?#]+)\.webp$/)
+    if (!match) return src
+    const thumb = `${match[1]}_l.webp`
+    return fs.existsSync(path.join(FolderNewsPhotos, thumb)) ? `/st/photo/news/${thumb}` : src
+}
+
 const newsImageAbsolute = (value) => {
     const src = newsImageSrc(value)
     if (!src) return `${SITE_ORIGIN}/st/auto.webp`
@@ -828,7 +839,7 @@ async function newsList(req, res) {
             ...pageAssets(),
             items: rows.map((row) => ({
                 ...row,
-                image: newsImageSrc(row.image),
+                image: newsListImageSrc(row.image),
                 dateText: formatNewsDate(row.date),
             })),
             currentPage: requestedPage,
