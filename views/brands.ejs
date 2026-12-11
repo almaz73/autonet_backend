@@ -52,12 +52,17 @@
             <% if (!newBrands.length) { %>
                 <p class='brands-page__empty'>Новые автомобили пока не поступили в продажу.</p>
             <% } else { %>
-                <div class='brands-page__grid'>
+                <div class='list_brands'>
                     <% newBrands.forEach(function(el) { %>
-                        <a class='brands-page__item' href='/cars/<%= el.slug %>?autoType=new'>
-                            <span class='brands-page__name'><%= el.name %></span>
-                            <span class='brands-page__count'><%= el.count %></span>
-                        </a>
+                        <div>
+                            <a href='/cars/<%= el.slug %>?autoType=new'>
+                                <span class='icon'>
+                                    <img src='<%= el.imgSrc %>' alt='' class='d-block' loading='lazy'>
+                                </span>
+                                <span class='text'><%= el.name %></span>
+                                <span class='total'><%= el.count %></span>
+                            </a>
+                        </div>
                     <% }); %>
                 </div>
             <% } %>
@@ -68,12 +73,17 @@
             <% if (!usedBrands.length) { %>
                 <p class='brands-page__empty'>Автомобилей с пробегом пока нет в продаже.</p>
             <% } else { %>
-                <div class='brands-page__grid'>
+                <div class='list_brands'>
                     <% usedBrands.forEach(function(el) { %>
-                        <a class='brands-page__item' href='/cars/<%= el.slug %>?autoType=used'>
-                            <span class='brands-page__name'><%= el.name %></span>
-                            <span class='brands-page__count'><%= el.count %></span>
-                        </a>
+                        <div>
+                            <a href='/cars/<%= el.slug %>?autoType=used'>
+                                <span class='icon'>
+                                    <img src='<%= el.imgSrc %>' alt='' class='d-block' loading='lazy'>
+                                </span>
+                                <span class='text'><%= el.name %></span>
+                                <span class='total'><%= el.count %></span>
+                            </a>
+                        </div>
                     <% }); %>
                 </div>
             <% } %>

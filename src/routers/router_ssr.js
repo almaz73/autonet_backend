@@ -9,7 +9,7 @@ import * as promoDAO from '../clientBaza/promo/promoDAO.js'
 import {DOCUMENT_LINK_PREFIX, formatFromName} from '../clientBaza/documents/documentFiles.js'
 import {formatFileSize} from '../shared/fileSize.js'
 import {NON_PASSENGER_BODY_TYPES} from '../shared/bodyTypes.js'
-import {FolderNewsPhotos, manifest_links, refreshManifest} from '../constants.js';
+import {FolderForSitemap, FolderNewsPhotos, manifest_links, refreshManifest} from '../constants.js';
 import {
     MODEL_MIN_CARS,
     CITY_MODEL_MIN_CARS,
@@ -67,6 +67,21 @@ function collectCss(manifest, entryKey) {
 // канонический slug для адреса каталога: «ВАЗ (LADA)» → vaz-lada, «Mercedes-Benz» → mercedes-benz
 function brandSlug(name) {
     return catalogSlug(name)
+}
+
+// иконки марок — те же файлы, что в списке на главной: имя файла обычно совпадает
+// со slug, у пары марок оно своё
+const BRAND_ICON_ALIASES = {
+    'vaz-lada': 'lada.png',
+    'cheryexeed': 'exeed.png',
+}
+const BRAND_ICONS_DIR = path.join(FolderForSitemap, 'st', 'icons')
+
+function brandIcon(slug) {
+    const file = BRAND_ICON_ALIASES[slug] || `${slug}.png`
+    return fs.existsSync(path.join(BRAND_ICONS_DIR, file))
+        ? `/st/icons/${file}`
+        : '/st/icons/compare_cars.svg'
 }
 
 // slug модели может указывать на вариант кластера: «rio-x-line» → кластер «rio»
@@ -885,7 +900,10 @@ async function brandsPage(req, res) {
         const allBrands = await A_car.getCarCount()
         const byCount = (key) => allBrands
             .filter(el => el.name && Number(el[key]) > 0)
-            .map(el => ({name: el.name, slug: brandSlug(el.name), count: Number(el[key])}))
+            .map(el => {
+                const slug = brandSlug(el.name)
+                return {name: String(el.name).toUpperCase(), slug, imgSrc: brandIcon(slug), count: Number(el[key])}
+            })
             .filter(el => el.slug)
             .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ru'))
 
