@@ -718,6 +718,20 @@ function pageAssets() {
     }
 }
 
+// страница всех марок: общий стиль и шапка, без фильтровых скриптов
+function brandsAssets() {
+    const style = sharedStyle()
+    const main = findChunk('_main-', '.js')
+    return {
+        jsFiles: [style.js, main.file]
+            .filter(Boolean)
+            .map((file) => file.replace(/^assets\//, '')),
+        cssFiles: [style.css]
+            .filter(Boolean)
+            .map((file) => file.replace(/^assets\//, '')),
+    }
+}
+
 // стили и скрипты листинга акций: promo.css собирается отдельным entry
 function promoAssets() {
     const style = sharedStyle()
@@ -857,6 +871,35 @@ async function newsList(req, res) {
         })
     } catch (error) {
         console.error('Error rendering news list:', error)
+        res.status(500).send('Internal Server Error')
+    }
+    return res
+}
+
+// все марки каталога: сначала новые автомобили, затем с пробегом
+async function brandsPage(req, res) {
+    try {
+        // единственный канонический адрес — без слеша на конце
+        if (req.path !== '/brands') return res.redirect(301, '/brands')
+
+        const allBrands = await A_car.getCarCount()
+        const byCount = (key) => allBrands
+            .filter(el => el.name && Number(el[key]) > 0)
+            .map(el => ({name: el.name, slug: brandSlug(el.name), count: Number(el[key])}))
+            .filter(el => el.slug)
+            .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ru'))
+
+        res.render('brands', {
+            ...brandsAssets(),
+            newBrands: byCount('newCount'),
+            usedBrands: byCount('usedCount'),
+            canonical: `${SITE_ORIGIN}/brands`,
+            title: 'Все марки автомобилей: новые и с пробегом - Автосеть.РФ',
+            description: 'Все марки новых автомобилей и авто с пробегом в автосалонах Автосеть.РФ: количество предложений по каждой марке, цены и фото. ☎ 8-800-500-11-56.',
+            ogImage: `${SITE_ORIGIN}/st/auto.webp`,
+        })
+    } catch (error) {
+        console.error('Error rendering brands page:', error)
         res.status(500).send('Internal Server Error')
     }
     return res
@@ -1226,6 +1269,8 @@ router.get('/cars/:brand([^/]+)/:model([^/]+)', carsList);  // /cars/kia/rio
 //http://localhost:3000/cars/Chevrolet/Camaro/2021-Tver-3250000-66525km
 
 router.get('/buyout', buyoutPage);
+
+router.get('/brands', brandsPage);                          // Все марки: новые и с пробегом
 
 router.get('/contacts/:slug', dealerPage);                  // Страница дилерского центра (контакты)
 

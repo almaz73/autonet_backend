@@ -219,7 +219,13 @@
 
 
     <div class='container main__top--block'>
-        <h2>Топ 20 марок по продаже</h2>
+        <div class='brands__head'>
+            <h2>Топ 20 марок по продаже</h2>
+            <a href='/brands' class='page__link'>
+                <img src='/st/red_arrow.svg' loading='lazy' alt=''>
+                <span>Все марки</span>
+            </a>
+        </div>
         <div id='brands_dynamic' class='container main__top--block'>
             <% [['', brandLists.all], ['new', brandLists.new], ['used', brandLists.used]].forEach(function(pair) { %>
                 <% const type = pair[0], list = pair[1] %>

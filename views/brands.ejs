@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang='ru'>
+<head>
+    <link rel='icon' type='image/svg+xml' sizes='any' href='/st/favicon.svg'>
+    <meta name='viewport' content='width=device-width, initial-scale=1.0'/>
+    <meta http-equiv='X-UA-Compatible' content='IE=edge'>
+    <title><%= title %></title>
+    <link rel="canonical" href="<%= canonical %>"/>
+    <meta property='og:type' content='website'>
+    <meta property='og:title' content='<%= title %>'>
+    <meta property='og:description' content='<%= description %>'>
+    <meta property='og:image' content='<%= ogImage %>'>
+    <meta property='og:url' content='<%= canonical %>'>
+    <meta property='og:locale' content='ru_RU'>
+    <meta property='og:site_name' content='АВТОСЕТЬ.РФ'>
+    <meta http-equiv='Content-Type' content='text/html; charset=UTF-8'>
+    <meta name='robots' content='index, follow'>
+    <meta name='description' content='<%= description %>'>
+    <% jsFiles.forEach(file => { %>
+    <script type="module" crossorigin src="/assets/<%= file %>"></script>
+    <% }) %>
+    <% cssFiles.forEach(file => { %>
+    <link rel="stylesheet" crossorigin href="/assets/<%= file %>">
+    <% }) %>
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml">
+</head>
+<body>
+
+<%- include('partials/verbox') %>
+<%- include('partials/ya_metrica') %>
+<%- include('partials/header') %>
+
+<main class='brands-page'>
+
+    <div class='page_padding_20'>
+        <div class='bread_cranbs'>
+            <a href='/'>Главная</a> /
+            <a href='/cars'>Купить</a> /
+            <a href='/brands'>Все марки</a>
+        </div>
+    </div>
+
+    <div class='container'>
+        <h1>Все марки автомобилей</h1>
+        <p class='brands-page__intro'>
+            Марки, представленные в автосалонах Автосеть.РФ. Сначала — новые автомобили, ниже — автомобили с пробегом.
+            Цифра рядом с маркой показывает количество предложений в каталоге.
+        </p>
+
+        <section class='brands-page__section'>
+            <h2>Новые автомобили</h2>
+            <% if (!newBrands.length) { %>
+                <p class='brands-page__empty'>Новые автомобили пока не поступили в продажу.</p>
+            <% } else { %>
+                <div class='brands-page__grid'>
+                    <% newBrands.forEach(function(el) { %>
+                        <a class='brands-page__item' href='/cars/<%= el.slug %>?autoType=new'>
+                            <span class='brands-page__name'><%= el.name %></span>
+                            <span class='brands-page__count'><%= el.count %></span>
+                        </a>
+                    <% }); %>
+                </div>
+            <% } %>
+        </section>
+
+        <section class='brands-page__section'>
+            <h2>Автомобили с пробегом</h2>
+            <% if (!usedBrands.length) { %>
+                <p class='brands-page__empty'>Автомобилей с пробегом пока нет в продаже.</p>
+            <% } else { %>
+                <div class='brands-page__grid'>
+                    <% usedBrands.forEach(function(el) { %>
+                        <a class='brands-page__item' href='/cars/<%= el.slug %>?autoType=used'>
+                            <span class='brands-page__name'><%= el.name %></span>
+                            <span class='brands-page__count'><%= el.count %></span>
+                        </a>
+                    <% }); %>
+                </div>
+            <% } %>
+        </section>
+    </div>
+
+    <br><br>
+</main>
+
+<%- include('partials/footer') %>
+
+</body>
+</html>
