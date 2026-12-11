@@ -27,6 +27,7 @@ class GetListService {
                        ac.prop_address           as fullAddress,
                        ac.prop_city              as city,
                        ac.prop_steering_wheel    as wheelType,
+                       COALESCE(ac.old, 1)       as old,
                        ac.images
 
                 FROM a_car ac
@@ -35,6 +36,12 @@ class GetListService {
             // Build WHERE clause dynamically based on filters
             const whereConditions = [];
             const params = [];
+
+            // тип авто: old=0 — новые, old=1 — с пробегом; COALESCE — для строк без колонки
+            if (filter.autoType === 'new' || filter.autoType === 'used') {
+                whereConditions.push('COALESCE(ac.old, 1) = ?');
+                params.push(filter.autoType === 'new' ? 0 : 1)
+            }
 
             if (filter.city) {
                 whereConditions.push('UPPER(ac.prop_city) = UPPER(?)');
@@ -219,6 +226,7 @@ class GetListService {
             const nonPassengerOrder = `ORDER BY CASE WHEN COALESCE(ac.prop_body_type, '') IN (${bodyPlaceholders}) THEN 1 ELSE 0 END, ac.id`
             const selectFields = `
                     SELECT ac.id,
+                           ac.prop_guarantee         as linkId,
                            ac.prop_brand             as brand,
                            ac.prop_model             as model,
                            ac.prop_year              as yearReleased,
@@ -234,6 +242,7 @@ class GetListService {
                            ac.prop_color             as color,
                            ac.prop_city              as city,
                            ac.prop_steering_wheel    as wheelType,
+                           COALESCE(ac.old, 1)       as old,
                            ac.images
                     FROM a_car ac
                     WHERE ac.price > 400000

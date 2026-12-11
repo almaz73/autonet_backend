@@ -1,9 +1,44 @@
-   <div class='main__card-product--accordion' style='margin-bottom: 100px'>
+<%# опции приходят строкой через запятую, но запятые внутри скобок — часть названия: "система помощи при торможении (BAS, EBD)" %>
+<% const splitOptions = (value) => {
+      const items = []
+      let depth = 0
+      let current = ''
+      for (const char of String(value || '')) {
+        if (char === '(') depth++
+        else if (char === ')') depth = Math.max(0, depth - 1)
+        if (char === ',' && depth === 0) {
+          items.push(current)
+          current = ''
+          continue
+        }
+        current += char
+      }
+      items.push(current)
+      return items.map(item => item.trim()).filter(Boolean)
+   } %>
+<% const optionsList = splitOptions(carData.configuration) %>
+<div class='main__card-product--accordion' style='margin-bottom: 100px'>
+  <h2><%= carData.description ? 'Доступно' : 'Комплектация' %></h2>
+
+  <div style='padding: 20px 0 0 0' class='complect'>
+    <% if (carData.description) { %>
+      <div id='auto-description' class='complect__text'><%= carData.description %></div>
+    <% } else { %>
+      <ul id='auto-equipment'>
+        <% optionsList.forEach(item => { %><li><%= item %></li><% }) %>
+      </ul>
+    <% } %>
+  </div>
+</div>
+
+<% if (carData.description && optionsList.length) { %>
+<div class='main__card-product--accordion' id='auto-extra' style='margin-bottom: 100px'>
   <h2>Комплектация</h2>
 
   <div style='padding: 20px 0 0 0' class='complect'>
-    <ul id='auto-equipment'>
-      <%- carData.configuration %>
+    <ul id='auto-extra-list' class='complect__options'>
+      <% optionsList.forEach(item => { %><li><%= item %></li><% }) %>
     </ul>
   </div>
 </div>
+<% } %>

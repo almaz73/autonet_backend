@@ -2,11 +2,12 @@ import {
     FolderForSitemap,
     FolderLINKS,
     FolderPhoto,
+    isLocal,
     isToday,
     getNewAutoIds,
     isFreshNewAutoIds,
 } from "../../constants.js";
-import {carFriendly, carPath} from '../../shared/catalogUrls.js';
+import {carLinkId, carPath} from '../../shared/catalogUrls.js';
 import fs from "fs";
 import xml2js from "xml2js";
 import path from "path";
@@ -101,7 +102,7 @@ async function loadExistingPhotos() {
 }
 
 async function getAllNewCarsWithPhoto(db) {
-    // получаем список всех авто с фотками из БД
+    // получаем список всех авто с фотками из БД (и б/у, и новые)
     // language=SQLite
     return db.all(`
         SELECT id,
@@ -111,7 +112,9 @@ async function getAllNewCarsWithPhoto(db) {
                prop_brand    as brand,
                prop_model    as model,
                price,
-               prop_milleage as milleage
+               prop_milleage as milleage,
+               prop_VIN      as vin,
+               COALESCE(old, 1) as old
         FROM cars_table
         WHERE images IS NOT NULL
           AND images != ''
@@ -138,7 +141,16 @@ async function getNewCarLinks_NewBD_Sitemap(newDbRows, autoLinksFromSitemap) {
     if (!newDbRows) return
 
     for (let car of newDbRows) {
-        let dbLink = 'https://xn--80aej9aped4f.xn--p1ai' + carPath(car.brand, car.model, carFriendly(car.year, car.sity, car.price, car.milleage))
+        const friendly = carLinkId({
+            year: car.year,
+            city: car.sity,
+            price: car.price,
+            mileage: car.milleage,
+            old: car.old,
+            vin: car.vin,
+            id: car.id,
+        })
+        let dbLink = 'https://xn--80aej9aped4f.xn--p1ai' + carPath(car.brand, car.model, friendly)
         let found = autoLinksFromSitemap.find(el => el.loc === dbLink)
         if (found) {
             found.mark = true
@@ -159,10 +171,12 @@ async function getNewCarLinks_NewBD_Sitemap(newDbRows, autoLinksFromSitemap) {
 function addNewPhotosWithCheck(images) {
     if (!images) return
 
-    for (let image of String(images).split(',')) {
-        image = image.trim()
-        if (!image) continue
+    let urls = String(images).split(',').map(image => image.trim()).filter(Boolean)
+    // локально качаем только первую фотографию авто: карточка в списке показывает её,
+    // а полный набор из тысяч файлов на клиенте не нужен
+    if (isLocal) urls = urls.slice(0, 1)
 
+    for (let image of urls) {
         let baseName = ''
         try {
             baseName = path.parse(path.basename(new URL(image).pathname)).name

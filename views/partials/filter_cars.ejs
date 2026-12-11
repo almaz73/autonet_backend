@@ -1,3 +1,13 @@
+<% const autoTypeValue = typeof autoType !== 'undefined' ? autoType : ''; %>
+<div class="filter-auto-type" id="filter_auto_type">
+    <div class="auto-type-switch" data-active="<%= autoTypeValue %>">
+        <span class="auto-type-switch__thumb"></span>
+        <button type="button" class="auto-type-button<% if (!autoTypeValue) { %> active<% } %>" data-auto-type="">Все</button>
+        <button type="button" class="auto-type-button<% if (autoTypeValue === 'new') { %> active<% } %>" data-auto-type="new">Новые</button>
+        <button type="button" class="auto-type-button<% if (autoTypeValue === 'used') { %> active<% } %>" data-auto-type="used">С пробегом</button>
+    </div>
+</div>
+
 <div class="filter-white"<% if (typeof filterActive !== 'undefined' && filterActive) { %> style="margin-bottom: 0"<% } %>>
     <div class="filter-white-back filter-fields">
         <div class="frame-filter__item">

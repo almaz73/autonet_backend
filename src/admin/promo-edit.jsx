@@ -16,9 +16,9 @@ const HIDE_RICH_TEXT_BUTTONS = `
 
 // имя исходного файла должно содержать размер: 278х402, 585х200 или 1200х501
 const PHOTO_SLOTS = [
-    {field: 'file278', property: 'photo278', size: '278х402', digits: '278402'},
-    {field: 'file585', property: 'photo585', size: '585х200', digits: '585200'},
-    {field: 'file1200', property: 'photo1200', size: '1200х501', digits: '1200501'},
+    {field: 'file278', property: 'photo278', size: '278х402', digits: '278402', label: 'Фото 278px'},
+    {field: 'file585', property: 'photo585', size: '585х200', digits: '585200', label: 'Фото 585px'},
+    {field: 'file1200', property: 'photo1200', size: '1200х501', digits: '1200501', label: 'Фото 1200px'},
 ]
 
 // «278x402», «278 х 402» и «278х402» приводим к «278402»
@@ -171,8 +171,11 @@ const CodeLinkField = ({resource, record, isNew}) => {
     )
 }
 
-const PhotoField = ({propertyPath, resource, record, onChange, previewVersion, onAddText}) => {
+// имя файла задаётся загрузкой, поэтому здесь только показываем его без возможности правки
+const PhotoField = ({propertyPath, record, previewVersion, onAddText}) => {
     const src = photoSrc(record.params?.[propertyPath], previewVersion)
+    const slot = PHOTO_SLOTS.find((item) => item.property === propertyPath)
+    const fileName = record.params?.[propertyPath]
 
     return (
         <Box flex="1" mr="default" mb="default">
@@ -189,7 +192,9 @@ const PhotoField = ({propertyPath, resource, record, onChange, previewVersion, o
                     ? <img src={src} alt="" style={{maxWidth: '100%', maxHeight: '100%', display: 'block'}}/>
                     : <span style={{color: '#898A9A'}}>Нет фото</span>}
             </Box>
-            <Field propertyPath={propertyPath} resource={resource} record={record} onChange={onChange}/>
+            <Text color="grey60" style={{wordBreak: 'break-all'}}>
+                {slot?.label}. Имя файла {isFilled(fileName) ? fileName : '—'}
+            </Text>
             <Button
                 style={{ width: '100%' }}
                 type="button"
@@ -470,21 +475,21 @@ const PromoEdit = ({record: initialRecord, resource}) => {
                 <Box flex flexWrap="wrap">
                     <PhotoField
                         propertyPath="photo278"
+                        record={record}
                         previewVersion={previewVersion}
                         onAddText={setTextEditing}
-                        {...fields}
                     />
                     <PhotoField
                         propertyPath="photo585"
+                        record={record}
                         previewVersion={previewVersion}
                         onAddText={setTextEditing}
-                        {...fields}
                     />
                     <PhotoField
                         propertyPath="photo1200"
+                        record={record}
                         previewVersion={previewVersion}
                         onAddText={setTextEditing}
-                        {...fields}
                     />
                 </Box>
                 {textEditing && record.id ? (
@@ -528,6 +533,12 @@ const PromoEdit = ({record: initialRecord, resource}) => {
                 <H3 mb="default">SEO подготовка</H3>
                 <Field propertyPath="title" {...fields}/>
                 <Field propertyPath="description" {...fields}/>
+                {!contentReady ? (
+                    <Text color="warning" mt="default">
+                        Без «Содержимого страницы» акция не будет предлагаться поисковыми системами.
+                        Заполните Title и Description и добавьте содержимое страницы.
+                    </Text>
+                ) : null}
             </Card>
 
             <Card>

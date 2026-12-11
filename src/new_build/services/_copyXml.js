@@ -1,5 +1,5 @@
 import fs from "fs";
-import {FolderXML, isLocal, xmlUrls, xmlUrls_forDev} from "../../constants.js";
+import {FolderXML, isLocal, xmlUrls, xmlUrls_forDev, xmlNewCarsUrls, xmlNewCarsUrls_forDev} from "../../constants.js";
 import path from "path";
 import {fileURLToPath} from "url";
 import axios from "axios";
@@ -16,16 +16,26 @@ export async function _copyXml() {
     const failed = [];
 
     let URLS = xmlUrls
-    if (isLocal) URLS = xmlUrls_forDev
+    let NEW_URLS = xmlNewCarsUrls
+    if (isLocal) {
+        URLS = xmlUrls_forDev
+        NEW_URLS = xmlNewCarsUrls_forDev
+    }
 
-    for (const xmlUrl of URLS) {
+    // фиды новых авто (4px) крупные, сервер отдаёт их медленно: 30 секунд не хватает
+    const jobs = [
+        ...URLS.map(url => ({url, timeout: 30000})),
+        ...NEW_URLS.map(feed => ({url: String(feed.link).trim(), timeout: 180000})),
+    ]
+
+    for (const {url: xmlUrl, timeout} of jobs) {
         const urlParts = xmlUrl.split('/');
         const fileName = urlParts[urlParts.length - 1];
         const filePath = path.join(XML_DIR, fileName);
 
         try {
             const response = await axios.get(xmlUrl, {
-                timeout: 30000,
+                timeout,
                 headers: {'User-Agent': 'Mozilla/5.0 (compatible; AutoNetBot/1.0)'},
                 responseType: 'text' // Ensure we get the raw text content
             });

@@ -47,7 +47,12 @@
 
             <div class="filter__wrapper filter-fields">
                 <div class="filter__controls">
-                    <button class="filter__controls-button f_auto active">Автомобили</button>
+                    <div class="auto-type-switch" data-active="">
+                        <span class="auto-type-switch__thumb"></span>
+                        <button type="button" class="auto-type-button active" data-auto-type="">Все</button>
+                        <button type="button" class="auto-type-button" data-auto-type="new">Новые</button>
+                        <button type="button" class="auto-type-button" data-auto-type="used">С пробегом</button>
+                    </div>
                 </div>
 
                 <div class="filter__controls filter-fields f_auto_buttons">

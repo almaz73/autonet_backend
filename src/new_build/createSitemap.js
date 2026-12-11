@@ -363,7 +363,11 @@ async function addAllAuto() {
         const modelValue = String(car.model ?? '').trim()
         if (!brandValue || !modelValue) continue
         // тот же канон, что отдаёт SSR: бренд и модель слагами
-        let link = carPath(brandValue, modelValue, carFriendly(car.year, car.city, car.price, car.milleage))
+        // адрес берём сохранённый при публикации (у новых он «...-new-vin»),
+        // пересчёт из полей дал бы всем новым одинаковый «0км»
+        const friendly = String(car.linkId || '').trim()
+            || carFriendly(car.year, car.city, car.price, car.milleage)
+        let link = carPath(brandValue, modelValue, friendly)
         let relative = link.replace(/^\/cars\//, '')
         // в старом sitemap адрес мог быть в другом регистре — дату всё равно сохраняем
         let sitemapNode = sitemapNodes.find(el => String(el.loc).toLowerCase() === relative.toLowerCase())

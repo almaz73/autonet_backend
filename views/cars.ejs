@@ -81,7 +81,7 @@
     </div>
 
     <div id='filter_cars'>
-        <%- include('partials/filter_cars', {filterActive: filterActive}) %>
+        <%- include('partials/filter_cars', {filterActive: filterActive, autoType: typeof autoType !== 'undefined' ? autoType : ''}) %>
     </div>
 
     <div id='brands_dynamic' class='container main__top--block'<% if (filterActive) { %> style="display: none"<% } %>>

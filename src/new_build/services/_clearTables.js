@@ -1,3 +1,5 @@
+import {ensureDescriptionColumn, ensureOldColumn} from "./_ensureOldColumn.js";
+
 async function deleteFromTableIfExists(db, tableName) {
     try {
         // Check if the table exists
@@ -81,13 +83,18 @@ export async function _clearTables(db) {
             prop_steering_wheel    TEXT,
             prop_address           TEXT,
             prop_options           TEXT,
+            prop_description       TEXT,
             prop_city              TEXT,
             prop_brand             TEXT,
             prop_model             TEXT,
             prop_VIN               TEXT,
-            images                 TEXT
+            images                 TEXT,
+            old                    INTEGER DEFAULT 1
         )
     `);
+
+    await ensureOldColumn(db, 'cars_table')
+    await ensureDescriptionColumn(db, 'cars_table')
 
     return ' Таблицы очищены';
 

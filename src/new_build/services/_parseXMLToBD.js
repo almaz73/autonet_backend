@@ -3,11 +3,13 @@ import path from "path";
 import fs from "fs";
 import {fileURLToPath} from "url";
 import {parseString} from "xml2js";
+import {ensureOldColumn} from "./_ensureOldColumn.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const XML_DIR = path.join(__dirname, '../../..', FolderXML)
 
 export async function _parseXMLToBD(db) {
+    await ensureOldColumn(db)
     let countCars = 0
     let ARR = xmlNames
     if (isLocal) ARR = xmlNames_forDev
@@ -315,13 +317,13 @@ async function insertIntoCarsTable(car, db, brand, model) {
         INTO cars_table (id, name, section, price, prop_milleage, prop_year, prop_color,
                          prop_engine_capacity, prop_engine_type, prop_power, prop_transmission_type,
                          prop_drive, prop_body_type, prop_steering_wheel, prop_address, prop_options,
-                         prop_city, prop_brand, prop_model, prop_VIN, images)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         prop_city, prop_brand, prop_model, prop_VIN, images, old)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
         id, name, section, price, prop_milleage, prop_year, prop_color,
         prop_engine_capacity, prop_engine_type, prop_power, prop_transmission_type,
         prop_drive, prop_body_type, prop_steering_wheel, prop_address, prop_options,
-        prop_city, prop_brand, prop_model, prop_VIN, images
+        prop_city, prop_brand, prop_model, prop_VIN, images, 1
     ]);
 }
 

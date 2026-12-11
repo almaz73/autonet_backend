@@ -1,4 +1,5 @@
-import {transliterate} from "../../constants.js";
+import {carLinkId, catalogSlug} from "../../shared/catalogUrls.js";
+import {ensureDescriptionColumn, ensureOldColumn} from "./_ensureOldColumn.js";
 
 async function deleteFromTableIfExists(db, tableName) {
     const result = await db.get(`SELECT name
@@ -14,7 +15,7 @@ async function deleteFromTableIfExists(db, tableName) {
     }
 }
 
-async function copyTableData(db, sourceTable, targetTable) {
+async function copyTableData(db, sourceTable, targetTable, where = '') {
     // Check if source table exists
     const sourceExists = await db.get(`SELECT name FROM sqlite_master WHERE type='table' AND name='${sourceTable}'`);
 
@@ -23,7 +24,7 @@ async function copyTableData(db, sourceTable, targetTable) {
     }
 
     // Get all data from source table
-    const sourceData = await db.all(`SELECT * FROM ${sourceTable}`);
+    const sourceData = await db.all(`SELECT * FROM ${sourceTable} ${where}`);
 
     if (!sourceData.length) return 0;
 
@@ -46,18 +47,33 @@ async function copyTableData(db, sourceTable, targetTable) {
 }
 
 async function makeLinkid(db) {
-    // убираем пробелы, переводим в латиницу создаем ссылку
-    const rows = await db.all(`SELECT id, prop_brand, prop_model, prop_year, prop_city, price, prop_milleage FROM a_car`);
+    // ссылка строится общим правилом: у б/у «год-город-цена-пробег»,
+    // у новых «год-город-цена-new-vin» (иначе пробег 0 даёт одинаковые адреса)
+    const rows = await db.all(`SELECT id,
+                                      prop_year,
+                                      prop_city,
+                                      price,
+                                      prop_milleage,
+                                      prop_VIN,
+                                      COALESCE(old, 1) AS old
+                               FROM a_car
+                               ORDER BY id`);
+    const used = new Set()
     for (const row of rows) {
-        const cityLat = transliterate(row.prop_city || '').replace(/\s+/g, '');
-        // const brand = transliterate(String(row.prop_brand || '')).replace(/\s+/g, '');
-        // const model = transliterate(String(row.prop_model || '')).replace(/\s+/g, '');
-        const linkId = `${row.prop_year}-${cityLat}-${Math.floor(row.price || 0)}-${row.prop_milleage}km`;
+        let linkId = carLinkId({
+            year: row.prop_year,
+            city: row.prop_city,
+            price: row.price,
+            mileage: row.prop_milleage,
+            old: row.old,
+            vin: row.prop_VIN,
+            id: row.id,
+        })
+        // один VIN в двух объявлениях: второму оставляем адрес со своим id
+        if (used.has(linkId)) linkId += '-' + catalogSlug(row.id)
+        used.add(linkId)
 
-        // 3. Записываем обработанные поля
         await db.run(`UPDATE a_car SET prop_guarantee = ? WHERE id = ?`, [linkId, row.id]);
-        // await db.run(`UPDATE a_car SET prop_brand = ? WHERE id = ?`, [brand, row.id]);
-        // await db.run(`UPDATE a_car SET prop_model = ? WHERE id = ?`, [model, row.id]);
     }
 }
 
@@ -90,13 +106,18 @@ export async function _publicBD(db) {
                 prop_steering_wheel    TEXT,
                 prop_address           TEXT,
                 prop_options           TEXT,
+                prop_description       TEXT,
                 prop_city              TEXT,
                 prop_brand             TEXT,
                 prop_model             TEXT,
                 prop_VIN               TEXT,
-                images                 TEXT
+                images                 TEXT,
+                old                    INTEGER DEFAULT 1
             )
         `);
+
+        await ensureOldColumn(db, 'a_car')
+        await ensureDescriptionColumn(db, 'a_car')
 
         // Create a_section table if it doesn't exist (matching sections_table structure)
         // language=SQLite
@@ -110,7 +131,8 @@ export async function _publicBD(db) {
             )
         `);
 
-        // Copy data from cars_table to a_car
+        // публикуем все авто: у новых ссылка отличается сегментом new-vin (makeLinkid),
+        // поэтому совпадения адресов «год-город-цена-0км» больше нет
         const copiedCars = await copyTableData(db, 'cars_table', 'a_car');
 
         // Copy data from sections_table to a_section

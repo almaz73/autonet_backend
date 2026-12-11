@@ -1,5 +1,5 @@
 import path from "path";
-import {FolderLINKS, FolderPhoto, isLocal} from "../../constants.js";
+import {FolderLINKS, FolderPhoto} from "../../constants.js";
 import fs from "fs";
 import PhotoSaver from "./_сreaterSmallBigPhotoSteps.js";
 
@@ -8,8 +8,6 @@ export async function _addNewPhotos() {
         const filePath = path.join(FolderLINKS, '_newPhotos.js');
         const fileContent = fs.readFileSync(filePath, 'utf8');
         const newPhotos = [...new Set(JSON.parse(fileContent))]
-
-        if (isLocal && newPhotos.length > 5) newPhotos.length = 5
 
         let added = 0
         const failed = []

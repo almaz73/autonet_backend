@@ -18,6 +18,19 @@ export function carFriendly(year, city, price, mileage) {
     return transliterate(`${year}-${city}-${price}-${mileage}km`.replaceAll(' ', ''))
 }
 
+// часть адреса, однозначно указывающая на конкретное авто.
+// у б/у уникальность даёт пробег, а у новых он всегда 0 — без отдельного сегмента
+// десятки машин делят один адрес. поэтому новым добавляем «new» и VIN
+// (запасной вариант — id объявления): год-город-цена-new-vin
+export function carLinkId({year, city, price, mileage, old, vin, id}) {
+    if (Number(old) === 0) {
+        const base = transliterate(`${year}-${city}-${Math.floor(Number(price) || 0)}`.replaceAll(' ', ''))
+        const suffix = catalogSlug(vin) || catalogSlug(id)
+        return suffix ? `${base}-new-${suffix}` : `${base}-new`
+    }
+    return carFriendly(year, city, price, mileage)
+}
+
 // канонический адрес карточки: бренд и модель — те же слаги, что у посадочных,
 // поэтому /cars/VAZ(LADA)/Granta/... и /cars/Hyundai/i30/... уходят в один регистр
 export function carPath(brand, model, friendly) {

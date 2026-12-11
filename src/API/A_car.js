@@ -53,7 +53,9 @@ class CityListService {
                        ac.prop_steering_wheel    as wheelType,
                        ac.prop_address           as fullAddress,
                        ac.prop_options           as configuration,
+                       ac.prop_description       as description,
                        ac.prop_year              as yearReleased,
+                       COALESCE(ac.old, 1)       as old,
                        ac.images
 
                 FROM a_car ac
@@ -183,6 +185,7 @@ class CityListService {
                        ac.prop_color             as color,
                        ac.prop_city              as city,
                        ac.prop_steering_wheel    as wheelType,
+                       COALESCE(ac.old, 1)       as old,
                        ac.images
                 FROM a_car ac
                 WHERE ac.id IN (${pageIds.map(() => '?').join(',')}) AND ac.images IS NOT NULL AND ac.images != ''
@@ -426,6 +429,7 @@ class CityListService {
                        ac.prop_color             as color,
                        ac.prop_city              as city,
                        ac.prop_steering_wheel    as wheelType,
+                       COALESCE(ac.old, 1)       as old,
                        ac.images
                 FROM a_car ac
                 WHERE ${where}

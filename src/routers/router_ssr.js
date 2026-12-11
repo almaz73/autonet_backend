@@ -1772,12 +1772,14 @@ async function carsList(req, res, next) {
     // сортировка — не фильтр: дефолтный priceOrder не прячет блок марок
     const filterActive = Boolean(brandFilter || isModelPage
         || Object.keys(filters).some(key => key !== 'priceOrder'))
+    const autoType = filters.autoType === 'new' || filters.autoType === 'used' ? filters.autoType : ''
+    const carCondition = autoType === 'new' ? 'новые' : 'с пробегом'
 
-    let vitrinaName = 'Автомобили'
+    let vitrinaName = autoType === 'new' ? 'Новые автомобили' : 'Автомобили'
     if (isModelPage) {
-        vitrinaName = `${brandFilter} ${cluster.display} с пробегом${isCityPage ? ' ' + cityIn(cityName) : ''}`
+        vitrinaName = `${brandFilter} ${cluster.display} ${carCondition}${isCityPage ? ' ' + cityIn(cityName) : ''}`
     } else if (brandFilter) {
-        vitrinaName = 'Автомобили ' + brandFilter
+        vitrinaName = (autoType === 'new' ? 'Новые автомобили ' : 'Автомобили ') + brandFilter
     }
 
     const pagerTail = (brandCanonical ? `/${brandCanonical}` : '')
@@ -1806,22 +1808,27 @@ async function carsList(req, res, next) {
         const priceFrom = cluster.priceFrom ? `, цены от ${formatPrice(cluster.priceFrom)} ₽` : ''
         const priceTo = cluster.priceTo ? ` до ${formatPrice(cluster.priceTo)} ₽` : ''
         const years = cluster.yearFrom && cluster.yearTo ? `, ${cluster.yearFrom}–${cluster.yearTo} г` : ''
-        title = `Купить ${brandFilter} ${cluster.display} с пробегом${where} — ${carList.totalCount} авто в наличии`
-        description = `${brandFilter} ${cluster.display} с пробегом${where}: ${carList.totalCount} ${pluralCars(carList.totalCount)} в наличии${priceFrom}${priceTo}${years}. Проверенные авто в автосалонах Автосеть.РФ. ☎ 8-800-500-11-56.`
+        title = `Купить ${brandFilter} ${cluster.display} ${carCondition}${where} — ${carList.totalCount} авто в наличии`
+        description = `${brandFilter} ${cluster.display} ${carCondition}${where}: ${carList.totalCount} ${pluralCars(carList.totalCount)} в наличии${priceFrom}${priceTo}${years}. Проверенные авто в автосалонах Автосеть.РФ. ☎ 8-800-500-11-56.`
     } else if (brandFilter) {
         // модель и город могли остаться фильтрами в query — добавляем их в title, если распознаны
         const modelLabel = cluster ? cluster.display : queryModelLabel
         const cityLabel = cityName || (cityQuery ? cityQuery.name : '')
         const modelPart = modelLabel ? ` ${modelLabel}` : ''
         const cityPart = cityLabel ? ' ' + cityIn(cityLabel) : ''
-        title = `Купить ${brandFilter}${modelPart} с пробегом${cityPart} — ${formatPrice(carList.totalCount)} авто в наличии`
-        description = `Купить ${brandFilter} с пробегом: ${formatPrice(carList.totalCount)} авто в наличии, цены, фото и характеристики. Проверенные автомобили в автосалонах Автосеть.РФ. ☎ 8-800-500-11-56.`
+        title = `Купить ${brandFilter}${modelPart} ${carCondition}${cityPart} — ${formatPrice(carList.totalCount)} авто в наличии`
+        description = `Купить ${brandFilter} ${carCondition}: ${formatPrice(carList.totalCount)} авто в наличии, цены, фото и характеристики. Проверенные автомобили в автосалонах Автосеть.РФ. ☎ 8-800-500-11-56.`
     } else {
         const priceRange = catalogStats && Number(catalogStats.priceFrom) > 0 && Number(catalogStats.priceTo) > 0
             ? `, цены от ${formatPrice(catalogStats.priceFrom)} до ${formatPrice(catalogStats.priceTo)} ₽`
             : ''
-        title = 'Авто с пробегом (БУ). Купить авто в автосалонах Казани и всей России - Автосеть.РФ'
-        description = `Автомобили с пробегом в Казани и других городах России: ${formatPrice(carList.totalCount)} авто в наличии${priceRange}. ✔ Иномарки и Lada, большой выбор марок и моделей б/у в автосалонах Автосеть.РФ — проверка, кредит, обмен. ☎ 8-800-500-11-56.`
+        if (autoType === 'new') {
+            title = 'Новые автомобили. Купить новый авто в автосалонах Казани и всей России - Автосеть.РФ'
+            description = `Новые автомобили в Казани и других городах России: ${formatPrice(carList.totalCount)} авто в наличии${priceRange}. ✔ Новые авто в автосалонах Автосеть.РФ — проверка, кредит, обмен. ☎ 8-800-500-11-56.`
+        } else {
+            title = 'Авто с пробегом (БУ). Купить авто в автосалонах Казани и всей России - Автосеть.РФ'
+            description = `Автомобили с пробегом в Казани и других городах России: ${formatPrice(carList.totalCount)} авто в наличии${priceRange}. ✔ Иномарки и Lada, большой выбор марок и моделей б/у в автосалонах Автосеть.РФ — проверка, кредит, обмен. ☎ 8-800-500-11-56.`
+        }
     }
     title = title.replace(/\.$/, '') + pageSuffix
     description += descriptionSuffix
@@ -1868,7 +1875,7 @@ async function carsList(req, res, next) {
     if (isModelPage) {
         const where = isCityPage ? ' ' + cityIn(cityName) : ''
         const price = cluster.priceFrom ? ` по цене от ${formatPrice(cluster.priceFrom)} ₽` : ''
-        vitrinaIntro = `${brandFilter} ${cluster.display} с пробегом${where}: ${carList.totalCount} проверенных автомобилей${price}. Цены, фото и характеристики — в каталоге Автосеть.РФ.`
+        vitrinaIntro = `${brandFilter} ${cluster.display} ${carCondition}${where}: ${carList.totalCount} проверенных автомобилей${price}. Цены, фото и характеристики — в каталоге Автосеть.РФ.`
     }
 
     // страницы 2+ — продолжение серии: canonical ведём на первую страницу и не индексируем их сами,
@@ -1942,6 +1949,7 @@ async function carsList(req, res, next) {
         filterActive,
         viewClass,
         priceOrder: filters.priceOrder === 'true',
+        autoType,
         page,
         brand: brandCanonical,
         brandName: brandFilter,
@@ -1968,7 +1976,7 @@ async function carsList(req, res, next) {
 const CARS_FILTER_KEYS = [
     'brand', 'modelId', 'city', 'color', 'gearboxType', 'engineType', 'bodyType', 'wheelType',
     'driveType', 'engineCapacity', 'yearReleasedFrom', 'yearReleasedTo',
-    'priceFrom', 'priceTo', 'milleageFrom', 'milleageTo', 'priceOrder'
+    'priceFrom', 'priceTo', 'milleageFrom', 'milleageTo', 'priceOrder', 'autoType'
 ]
 
 // фильтры, которые в матрице выражены сегментами пути
@@ -2057,6 +2065,8 @@ async function renderCarsLanding(res, req, landing) {
     })
 
     const carView = buildCarsView(carList.items)
+    const autoType = filters.autoType === 'new' || filters.autoType === 'used' ? filters.autoType : ''
+    const carCondition = autoType === 'new' ? 'новые' : 'с пробегом'
     const cityName = landing.city ? landing.city.name : ''
     const cityLabel = cityName ? ' ' + cityIn(cityName) : ''
     const priceLabel = landing.price ? ' ' + landing.price.label : ''
@@ -2066,9 +2076,9 @@ async function renderCarsLanding(res, req, landing) {
     if (landing.gearbox) {
         vitrinaName = `Автомобили ${landing.gearbox.phrase}${cityLabel}`
     } else if (landing.body) {
-        vitrinaName = `${landing.body.plural} с пробегом${cityLabel}${priceLabel}`
+        vitrinaName = `${landing.body.plural} ${carCondition}${cityLabel}${priceLabel}`
     } else {
-        vitrinaName = `Автомобили с пробегом${cityLabel}${priceLabel}`
+        vitrinaName = `Автомобили ${carCondition}${cityLabel}${priceLabel}`
     }
 
     const pageSuffix = pageNumber > 0 ? ` — страница ${pageNumber + 1}` : ''
@@ -2076,9 +2086,9 @@ async function renderCarsLanding(res, req, landing) {
     if (landing.gearbox) {
         title = `Автомобили ${landing.gearbox.phrase}${cityLabel} — ${countText}`
     } else if (landing.body) {
-        title = `Купить ${landing.body.plural.toLowerCase()} с пробегом${cityLabel}${priceLabel} — ${countText}`
+        title = `Купить ${landing.body.plural.toLowerCase()} ${carCondition}${cityLabel}${priceLabel} — ${countText}`
     } else {
-        title = `Автомобили с пробегом${cityLabel}${priceLabel} — ${countText}`
+        title = `Автомобили ${carCondition}${cityLabel}${priceLabel} — ${countText}`
     }
     title = title.replace(/\.$/, '') + pageSuffix
     const description = `${vitrinaName}: ${countText}. Цены, фото и характеристики, проверенные авто в автосалонах Автосеть.РФ. ☎ 8-800-500-11-56.`
@@ -2163,6 +2173,7 @@ async function renderCarsLanding(res, req, landing) {
         filterActive: true,
         viewClass,
         priceOrder: filters.priceOrder === 'true',
+        autoType,
         page,
         brand: '',
         brandName: '',
@@ -2204,7 +2215,9 @@ function buildCarsView(items) {
         let images = (el.images || []).map(src => src || '/st/photo/nophoto.webp')
         if (!images.length) images = ['/st/photo/nophoto.webp']
 
-        const info = formatPrice(el.milleage) + ' км, '
+        // у нового авто пробега нет — вместо «0 км» пишем «Новый»
+        const mileageText = Number(el.old) === 0 ? 'Новый' : formatPrice(el.milleage) + ' км'
+        const info = mileageText + ', '
             + (el.engineCapacity ? escapeHtml(el.engineCapacity) : '')
             + (el.gearboxType ? ' ' + escapeHtml(el.gearboxType) : '')
             + (el.enginePower ? ' (' + escapeHtml(el.enginePower) + '&nbsp;л.с)' : '')
@@ -2212,7 +2225,9 @@ function buildCarsView(items) {
             + ', ' + escapeHtml(el.driveType || '')
             + (el.engineType ? ', ' + escapeHtml(el.engineType) : '')
 
-        const frendly = carFriendly(el.yearReleased, el.city, el.price, el.milleage)
+        // сохранённый адрес: у новых он с сегментом new-vin, иначе все дали бы «0км»
+        const frendly = String(el.linkId || '').trim()
+            || carFriendly(el.yearReleased, el.city, el.price, el.milleage)
 
         return {
             id: el.id,
@@ -2238,7 +2253,8 @@ const SCHEMA_MAX_ITEMS = 10
 const NON_PASSENGER_BODY_TYPE_SET = new Set(NON_PASSENGER_BODY_TYPES)
 
 function absoluteCarUrl(car) {
-    const friendly = carFriendly(car.yearReleased, car.city, car.price, car.milleage)
+    const friendly = String(car.linkId || '').trim()
+        || carFriendly(car.yearReleased, car.city, car.price, car.milleage)
     return SCHEMA_SITE + carPath(car.brand || '', car.model || '', friendly)
 }
 
@@ -2314,7 +2330,7 @@ function buildCarsSchema(items, {totalCount, brand, model, city, page, brandName
                     modelDate: String(car.yearReleased),
                     ...(car.color ? {color: car.color} : {}),
                     ...(car.bodyType ? {bodyType: car.bodyType} : {}),
-                    ...(Number.isFinite(mileage)
+                    ...(Number.isFinite(mileage) && mileage > 0
                         ? {mileageFromOdometer: {'@type': 'QuantitativeValue', value: mileage, unitCode: 'KMT'}}
                         : {}),
                     image,
@@ -2325,9 +2341,9 @@ function buildCarsSchema(items, {totalCount, brand, model, city, page, brandName
                         price: String(car.price),
                         priceCurrency: 'RUB',
                         availability: 'https://schema.org/InStock',
-                        itemCondition: mileage > 0
-                            ? 'https://schema.org/UsedCondition'
-                            : 'https://schema.org/NewCondition',
+                        itemCondition: Number(car.old) === 0
+                            ? 'https://schema.org/NewCondition'
+                            : 'https://schema.org/UsedCondition',
                         seller: {'@type': 'Organization', name: 'Автосеть.РФ'},
                     },
                 },
@@ -2414,7 +2430,9 @@ function buildCarSchema(car, url) {
             price: Number(car.price),
             priceCurrency: 'RUB',
             availability: 'https://schema.org/InStock',
-            itemCondition: hasMileage ? 'https://schema.org/UsedCondition' : 'https://schema.org/NewCondition',
+            itemCondition: Number(car.old) === 0
+                ? 'https://schema.org/NewCondition'
+                : 'https://schema.org/UsedCondition',
             seller: {'@type': 'Organization', name: 'Автосеть.РФ', url: SCHEMA_SITE},
         },
     }
@@ -2502,14 +2520,16 @@ async function carAlone(req, res) {
         const lowerFirst = (value) => value ? String(value).charAt(0).toLowerCase() + String(value).slice(1) : ''
         const carCity = carData.city ? ' ' + cityIn(carData.city) : ''
         const carPrice = carData.price ? `${formatPrice(carData.price)} ₽` : ''
-        const carMileage = carData.milleage ? ` с пробегом ${formatPrice(carData.milleage)} км` : ''
+        const isNew = Number(carData.old) === 0
+        const carCondition = isNew ? 'новый' : 'с пробегом'
+        const carMileage = !isNew && carData.milleage ? ` с пробегом ${formatPrice(carData.milleage)} км` : ''
         const carSpecs = []
         if (carData.engineType) carSpecs.push(`${lowerFirst(carData.engineType)} двигатель${carData.enginePower ? ' ' + carData.enginePower + ' л.с.' : ''}`)
         if (carData.gearboxType) carSpecs.push(`${lowerFirst(carData.gearboxType)} коробка передач`)
         if (carData.driveType) carSpecs.push(`${lowerFirst(carData.driveType)} привод`)
 
-        const title = `Купить ${displayBrand} ${displayModel} ${carData.yearReleased} с пробегом${carCity}${carPrice ? ' — ' + carPrice : ''}`;
-        const description = `${displayBrand} ${displayModel} ${carData.yearReleased} года${carMileage}${carCity}: цена ${carPrice}${carSpecs.length ? ', ' + carSpecs.join(', ') : ''}. Купить с пробегом в автосалоне Автосеть.РФ — проверка, кредит и обмен. ☎ 8-800-500-11-56.`;
+        const title = `Купить ${displayBrand} ${displayModel} ${carData.yearReleased} ${carCondition}${carCity}${carPrice ? ' — ' + carPrice : ''}`;
+        const description = `${displayBrand} ${displayModel} ${carData.yearReleased} года${carMileage}${carCity}: цена ${carPrice}${carSpecs.length ? ', ' + carSpecs.join(', ') : ''}. Купить ${carCondition} в автосалоне Автосеть.РФ — проверка, кредит и обмен. ☎ 8-800-500-11-56.`;
         const keywords = carData.configuration;
         const carSchemaJson = buildCarSchema(carData, SCHEMA_SITE + canonicalPath)
 

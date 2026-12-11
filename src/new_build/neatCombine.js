@@ -12,6 +12,7 @@ import {getTime, Version, reportAboutUpdate, addReportAboutUpdate, isLocal} from
 import {_copyXml} from "../new_build/services/_copyXml.js"
 import {_clearTables} from "../new_build/services/_clearTables.js";
 import {_parseXMLToBD} from "../new_build/services/_parseXMLToBD.js"
+import {_parseNewCarsToBD} from "../new_build/services/_parseNewCarsToBD.js"
 import {_clearBadPhotos} from "../new_build/services/_clearBadPhotos.js";
 
 import {_createHelpFiles} from "../new_build/services/_createHelpFiles.js"
@@ -37,15 +38,16 @@ await startUpdate(step)
 
 export async function startUpdate(step = 0) {
     // console.log(`   Идет обновление ...
-    // 1. Загрузка XML
+    // 1. Загрузка XML (авто с пробегом и новые)
     // 2. Очистка таблиц
-    // 3. Парсинг в БД
-    // 4. Очистка плохих ссылок на фото
-    // 5. Вспомогательные файлы
-    // 6. Загрузка фоток
-    // 7. Публикация БД
-    // 8. Сохранение истории
-    // 9. Товарный фид (yml.xml)
+    // 3. Парсинг авто с пробегом в БД
+    // 4. Парсинг новых авто в БД
+    // 5. Очистка плохих ссылок на фото
+    // 6. Вспомогательные файлы
+    // 7. Загрузка фоток
+    // 8. Публикация БД
+    // 9. Сохранение истории
+    // 10. Товарный фид (yml.xml)
     const startTime = performance.now();
     let abortedStep = 0
 
@@ -68,12 +70,13 @@ export async function startUpdate(step = 0) {
     await runStep(1, false, _copyXml) // если XML не скачался, парсер возьмёт копию прошлого запуска
     await runStep(2, true, () => _clearTables(db))
     await runStep(3, true, () => _parseXMLToBD(db))
-    await runStep(4, false, () => _clearBadPhotos(db))
-    await runStep(5, true, () => _createHelpFiles(db))
-    await runStep(6, false, _addNewPhotos)
-    await runStep(7, true, () => _publicBD(db))
-    await runStep(8, false, () => _updHistory())
-    await runStep(9, false, () => _createYmlFeed(db))
+    await runStep(4, false, () => _parseNewCarsToBD(db)) // новые авто не критичны: без них б/у публикуются
+    await runStep(5, false, () => _clearBadPhotos(db))
+    await runStep(6, true, () => _createHelpFiles(db))
+    await runStep(7, false, _addNewPhotos)
+    await runStep(8, true, () => _publicBD(db))
+    // await runStep(9, false, () => _updHistory())
+    await runStep(10, false, () => _createYmlFeed(db))
 
     if (abortedStep) addReportAboutUpdate(`\n:: Обновление остановлено на шаге ${abortedStep} ::`)
 

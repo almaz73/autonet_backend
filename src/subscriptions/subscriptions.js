@@ -35,7 +35,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 const CARS_FILTER_KEYS = [
     'brand', 'modelId', 'city', 'color', 'gearboxType', 'engineType', 'bodyType', 'wheelType',
     'driveType', 'engineCapacity', 'yearReleasedFrom', 'yearReleasedTo',
-    'priceFrom', 'priceTo', 'milleageFrom', 'milleageTo', 'priceOrder',
+    'priceFrom', 'priceTo', 'milleageFrom', 'milleageTo', 'priceOrder', 'autoType',
 ]
 const LANDING_FILTER_KEYS = new Set(['city', 'bodyType', 'gearboxType', 'priceFrom', 'priceTo'])
 
@@ -70,7 +70,7 @@ const formatMileage = (value) => {
     return Number.isFinite(number) && number > 0 ? money.format(number) + ' км' : ''
 }
 
-const filterLink = (normalized) => SITE_ORIGIN + normalized + '#vitrina_name'
+const filterLink = (normalized) => SITE_ORIGIN + normalized
 const unsubscribeLink = (token) => SITE_ORIGIN + '/subscription/unsubscribe?token=' + encodeURIComponent(token)
 
 const newToken = () => randomBytes(24).toString('base64url')
@@ -318,6 +318,9 @@ function describeResolved(resolved) {
         else if (filters.priceFrom) push('цена от ' + formatPrice(filters.priceFrom))
         else if (filters.priceTo) push('цена до ' + formatPrice(filters.priceTo))
     }
+
+    if (filters.autoType === 'new') push('новые автомобили')
+    else if (filters.autoType === 'used') push('с пробегом')
 
     const text = title + (details.length ? ' — ' + details.join(', ') : '')
     return {title, details, text}
