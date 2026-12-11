@@ -447,9 +447,15 @@
         <div class="pic"></div>
     </div>
     <div class='geography'>
-        <img src='/st/geo_big.webp' id='mainPhoto' class="mainPhoto_big" alt='география присутствия'
+        <img src='/st/geo_big.webp'
+             srcset='/st/geo_big-1200.webp 1200w, /st/geo_big-1800.webp 1800w, /st/geo_big.webp 2382w'
+             sizes='(min-width: 1240px) 1200px, calc(100vw - 40px)'
+             id='mainPhoto' class="mainPhoto_big" alt='география присутствия'
              loading='lazy'>
-        <img src='/st/geo_small.webp' class='mainPhoto_little' alt='география присутствия' loading='lazy'>
+        <img src='/st/geo_small.webp'
+             srcset='/st/geo_small-900.webp 900w, /st/geo_small-1200.webp 1200w, /st/geo_small.webp 1525w'
+             sizes='100vw'
+             class='mainPhoto_little' alt='география присутствия' loading='lazy'>
     </div>
 
 
