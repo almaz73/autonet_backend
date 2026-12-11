@@ -246,8 +246,10 @@ class CityListService {
                 `),
                 // language=SQLite
                 db.all(`
-                    SELECT UPPER(prop_brand) as brandKey,
-                           COUNT(*)          as count
+                    SELECT prop_brand as name,
+                           COUNT(*)   as count,
+                           SUM(CASE WHEN COALESCE(old, 1) = 0 THEN 1 ELSE 0 END) as newCount,
+                           SUM(CASE WHEN COALESCE(old, 1) = 1 THEN 1 ELSE 0 END) as usedCount
                     FROM a_car
                     WHERE prop_brand IS NOT NULL
                       AND prop_brand != ''
@@ -255,12 +257,36 @@ class CityListService {
                 `)
             ])
 
-            const counts = new Map(brandRows.map(row => [row.brandKey, Number(row.count) || 0]))
-            let results = sections.map(section => ({
-                brandId: section.brandId,
-                count: counts.get(String(section.name).toUpperCase()) || 0,
-                name: section.name
-            }))
+            const counts = new Map(brandRows.map(row => [String(row.name).toUpperCase(), row]))
+            const sectionKeys = new Set(sections.map(section => String(section.name).toUpperCase()))
+            let results = sections.map(section => {
+                const row = counts.get(String(section.name).toUpperCase())
+                return {
+                    brandId: section.brandId,
+                    count: Number(row?.count) || 0,
+                    newCount: Number(row?.newCount) || 0,
+                    usedCount: Number(row?.usedCount) || 0,
+                    name: section.name
+                }
+            })
+
+            // марок из фидов новых авто может не быть в a_section: без такой строки
+            // у них не было бы ни позиции в топе главной, ни страницы /cars/<brand>
+            const extra = new Map()
+            for (const row of brandRows) {
+                const key = String(row.name).toUpperCase()
+                if (sectionKeys.has(key) || extra.has(key)) continue
+                extra.set(key, row)
+            }
+            for (const row of extra.values()) {
+                results.push({
+                    brandId: null,
+                    count: Number(row.count) || 0,
+                    newCount: Number(row.newCount) || 0,
+                    usedCount: Number(row.usedCount) || 0,
+                    name: row.name
+                })
+            }
 
             results = results.sort((a, b) => b.count - a.count)
 

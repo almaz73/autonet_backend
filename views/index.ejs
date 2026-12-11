@@ -221,19 +221,20 @@
     <div class='container main__top--block'>
         <h2>Топ 20 марок по продаже</h2>
         <div id='brands_dynamic' class='container main__top--block'>
-            <div class='list_brands'>
-                <% carCount.forEach(function(el) { %>
-                    <% if (el.count) { %>
+            <% [['', brandLists.all], ['new', brandLists.new], ['used', brandLists.used]].forEach(function(pair) { %>
+                <% const type = pair[0], list = pair[1] %>
+                <div class='list_brands' data-brand-type='<%= type %>'<% if (type) { %> hidden<% } %>>
+                    <% list.forEach(function(el) { %>
                         <div>
-                            <a href='/cars/<%= el.latBrand %>'>
+                            <a href='/cars/<%= el.latBrand %><%= type ? '?autoType=' + type : '' %>'>
                                 <span class='icon' style="width: 37px;height: 29px"></span>
                                 <span class='text'><%= el.name.toUpperCase() %></span>
                                 <span class='total'><%= el.count %></span>
                             </a>
                         </div>
-                    <% } %>
-                <% }); %>
-            </div>
+                    <% }); %>
+                </div>
+            <% }); %>
         </div>
     </div>
 

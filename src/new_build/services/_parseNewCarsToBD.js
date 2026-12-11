@@ -113,8 +113,19 @@ async function insertCars(cars, db, feed) {
     return insertedCount
 }
 
+// mark_id из фидов не всегда совпадает с названием марки в каталоге б/у:
+// иначе Lada из новых авто живёт отдельным брендом, а не на общей странице /cars/vaz-lada
+const BRAND_ALIASES = new Map([
+    ['LADA (ВАЗ)', 'ВАЗ (LADA)'],
+])
+
+function normalizeBrand(brand) {
+    if (!brand) return brand
+    return BRAND_ALIASES.get(String(brand).toUpperCase()) || brand
+}
+
 function mapNewCar(car, feed) {
-    const brand = text(car.mark_id) || text(feed.brand)
+    const brand = normalizeBrand(text(car.mark_id) || text(feed.brand))
     const model = normalizeModel(car.folder_id)
     const uniqueId = text(car.unique_id) || text(car.vin)
     const id = uniqueId || createHash('sha1').update(`${feed.link}|${JSON.stringify(car)}`).digest('hex')

@@ -1314,11 +1314,19 @@ async function indexPage(req, res) {
 
     const cssFiles = collectCss(manifest_links, 'index.html')
 
-    const carCount = await A_car.getCarCount()
-    carCount.length = 20
-    carCount.forEach(el => {
-        el.latBrand = brandSlug(el.name)
-    })
+    const allBrands = await A_car.getCarCount()
+    // один и тот же блок марок с вкладками «Все / Новые / С пробегом»
+    const topBrands = (key) => allBrands
+        .filter(el => Number(el[key]) > 0)
+        .sort((a, b) => Number(b[key]) - Number(a[key]))
+        .slice(0, 20)
+        .map(el => ({name: el.name, latBrand: brandSlug(el.name), count: el[key]}))
+    const brandLists = {
+        all: topBrands('count'),
+        new: topBrands('newCount'),
+        used: topBrands('usedCount')
+    }
+    const carCount = brandLists.all
 
     let page = ''
     const fullUrl = new URL(req.url, `http://${req.headers.host}`);
@@ -1384,6 +1392,7 @@ async function indexPage(req, res) {
         jsFiles, js9,
         cssFiles,
         carCount,
+        brandLists,
         carList,
         mainReviews,
         cityLinks,

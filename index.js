@@ -13,6 +13,7 @@ import router_parsing from "./src/parsing/router_parsing.js";
 import router_geo from "./src/routers/router_geo.js";
 import router_bigben from "./src/routers/router_bigben.js";
 import {statisticsReady} from "./src/clientBaza/history/statisticsDb.js";
+import {ensureDescriptionColumn, ensureOldColumn} from "./src/new_build/services/_ensureOldColumn.js";
 import router_feed from "./src/routers/router_feed.js";
 import router_subscription from "./src/routers/router_subscription.js";
 import {generationPagesForPromo} from "./src/clientBaza/promo/generationPagesForPromo.js";
@@ -289,6 +290,13 @@ async function startApp() {
 
         // Make db available globally or pass to controllers
         global.db = db;
+
+        // миграция «горячей» базы: старые сборки не знают колонки old,
+        // а запросы каталога уже помечают новые авто (old = 0); описание новых авто — отдельная колонка
+        await ensureOldColumn(db, 'cars_table')
+        await ensureOldColumn(db, 'a_car')
+        await ensureDescriptionColumn(db, 'cars_table')
+        await ensureDescriptionColumn(db, 'a_car')
 
         // statistics.sqlite: таблицы истории и разовый перенос из client.sqlite
         // должны завершиться до первых запросов к /api/history и админке
