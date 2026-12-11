@@ -43,6 +43,7 @@ const upload = MulterConfig.getUpload();
 
 
 router.get('/getList', Controllers.getList)
+router.get('/getListCount', Controllers.getListCount) // только totalCount по тем же фильтрам (счётчик на главной)
 router.get('/getSpecials', Controllers.getSpecials) // Специальные предложения, по городу, их 5 последних в диапазоне цен от 400 до 800 тыс. руб. (для главной страницы)
 router.get('/getLatestCarArrivials', Controllers.getLatestCarArrivials) // Свежие поступления авто с пробегом
 router.get('/getAutoByParams', Controllers.getAutoByParams)

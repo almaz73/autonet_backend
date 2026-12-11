@@ -114,6 +114,16 @@ class Controllers {
         }
     }
 
+    async getListCount(req, res) {
+        try {
+            const count = await GetListService.getListCount(req.query)
+            res.json(count);
+        } catch (error) {
+            console.error('Error getListCount:', error);
+            res.status(500).json({error: error.message});
+        }
+    }
+
     async getSpecials(req, res) {
         try {
             const list = await GetListService.getSpecials(req.query.city)

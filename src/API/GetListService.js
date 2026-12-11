@@ -2,6 +2,134 @@
 import {NON_PASSENGER_BODY_TYPES} from '../shared/bodyTypes.js'
 
 class GetListService {
+    // условия фильтра общие для выдачи и для счётчика:
+    // цифра «N предложений» должна совпадать с totalCount из getList
+    buildWhere(filter) {
+        const whereConditions = [];
+        const params = [];
+
+        // тип авто: old=0 — новые, old=1 — с пробегом; COALESCE — для строк без колонки
+        if (filter.autoType === 'new' || filter.autoType === 'used') {
+            whereConditions.push('COALESCE(ac.old, 1) = ?');
+            params.push(filter.autoType === 'new' ? 0 : 1)
+        }
+
+        if (filter.city) {
+            whereConditions.push('UPPER(ac.prop_city) = UPPER(?)');
+            params.push(filter.city);
+        }
+
+        if (filter.gearboxType) {
+            whereConditions.push('UPPER(ac.prop_transmission_type) = UPPER(?)');
+            params.push(filter.gearboxType)
+        }
+
+        if (filter.yearReleasedFrom) {
+            whereConditions.push('ac.prop_year >= ?');
+            params.push(filter.yearReleasedFrom);
+        }
+
+        if (filter.yearReleasedTo) {
+            whereConditions.push('ac.prop_year <= ?');
+            params.push(filter.yearReleasedTo);
+        }
+
+        if (filter.priceFrom) {
+            whereConditions.push('ac.price >= ?');
+            params.push(filter.priceFrom);
+        }
+
+        if (filter.priceTo) {
+            whereConditions.push('ac.price <= ?');
+            params.push(filter.priceTo);
+        }
+
+        if (filter.milleageFrom) {
+            whereConditions.push('ac.prop_milleage >= ?');
+            params.push(filter.milleageFrom);
+        }
+
+        if (filter.milleageTo) {
+            whereConditions.push('ac.prop_milleage <= ?');
+            params.push(filter.milleageTo);
+        }
+
+        if (filter.bodyType) {
+            whereConditions.push('UPPER(ac.prop_body_Type) = UPPER(?)');
+            params.push(filter.bodyType)
+        }
+
+        if (filter.engineType) {
+            whereConditions.push('UPPER(ac.prop_engine_type) = UPPER(?)');
+            params.push(filter.engineType)
+        }
+
+        if (filter.driveType) {
+            whereConditions.push('UPPER(ac.prop_drive) = UPPER(?)');
+            params.push(filter.driveType)
+        }
+
+        if (filter.wheelType) {
+            whereConditions.push('UPPER(ac.prop_steering_wheel) = UPPER(?)');
+            params.push(filter.wheelType)
+        }
+
+        if (filter.engineCapacity) {
+            whereConditions.push('UPPER(ac.prop_steering_wheel) = UPPER(?)');
+            params.push(filter.engineCapacity)
+        }
+
+        if (filter.brand) {
+            whereConditions.push('UPPER(ac.prop_brand) = UPPER(?)');
+            params.push(filter.brand)
+        }
+
+        // кластер модели («Rio» + «Rio X-Line» + «RioX») с посадочной страницы
+        if (filter.models) {
+            const models = (Array.isArray(filter.models) ? filter.models : String(filter.models).split(','))
+                .map(model => String(model).trim())
+                .filter(Boolean)
+            if (models.length) {
+                // UPPER считаем в SQLite: встроенный UPPER меняет регистр только у латиницы,
+                // а JS toUpperCase поднимает и кириллицу — сравнение «ГАЗЕЛЬ NEXT» с «ГАЗель Next» не совпадало
+                whereConditions.push(`UPPER(ac.prop_model) IN (${models.map(() => 'UPPER(?)').join(',')})`);
+                params.push(...models)
+            }
+        }
+
+        if (filter.modelId) {
+            whereConditions.push('ac.section = ?');
+            params.push(filter.modelId)
+        }
+
+        if (filter.color) {
+            whereConditions.push('UPPER(ac.prop_color) = UPPER(?)');
+            params.push(filter.color)
+        }
+
+        return {whereConditions, params}
+    }
+
+    // только счётчик: без выборки карточек, картинок и JSON — для «N предложений» на главной
+    async getListCount(filter = {}) {
+        const db = global.db;
+        try {
+            const {whereConditions, params} = this.buildWhere(filter)
+
+            // language=SQLite
+            let countQuery = 'SELECT COUNT(*) as totalCount FROM a_car ac';
+            if (whereConditions.length > 0) {
+                countQuery += ' WHERE ' + whereConditions.join(' AND ');
+            }
+
+            const countResult = await db.get(countQuery, params);
+            return {totalCount: Number(countResult.totalCount) || 0};
+        } catch (error) {
+            console.error('Error retrieving car list count:', error.message);
+            throw error;
+        }
+    }
+
     async getList(filter) {
         const limit = filter.limit || 10; // Default limit
         const offset = filter.offset || 0; // Default offset
@@ -33,109 +161,7 @@ class GetListService {
                 FROM a_car ac
             `;
 
-            // Build WHERE clause dynamically based on filters
-            const whereConditions = [];
-            const params = [];
-
-            // тип авто: old=0 — новые, old=1 — с пробегом; COALESCE — для строк без колонки
-            if (filter.autoType === 'new' || filter.autoType === 'used') {
-                whereConditions.push('COALESCE(ac.old, 1) = ?');
-                params.push(filter.autoType === 'new' ? 0 : 1)
-            }
-
-            if (filter.city) {
-                whereConditions.push('UPPER(ac.prop_city) = UPPER(?)');
-                params.push(filter.city);
-            }
-
-            if (filter.gearboxType) {
-                whereConditions.push('UPPER(ac.prop_transmission_type) = UPPER(?)');
-                params.push(filter.gearboxType)
-            }
-
-            if (filter.yearReleasedFrom) {
-                whereConditions.push('ac.prop_year >= ?');
-                params.push(filter.yearReleasedFrom);
-            }
-
-            if (filter.yearReleasedTo) {
-                whereConditions.push('ac.prop_year <= ?');
-                params.push(filter.yearReleasedTo);
-            }
-
-            if (filter.priceFrom) {
-                whereConditions.push('ac.price >= ?');
-                params.push(filter.priceFrom);
-            }
-
-            if (filter.priceTo) {
-                whereConditions.push('ac.price <= ?');
-                params.push(filter.priceTo);
-            }
-
-            if (filter.milleageFrom) {
-                whereConditions.push('ac.prop_milleage >= ?');
-                params.push(filter.milleageFrom);
-            }
-
-            if (filter.milleageTo) {
-                whereConditions.push('ac.prop_milleage <= ?');
-                params.push(filter.milleageTo);
-            }
-
-            if (filter.bodyType) {
-                whereConditions.push('UPPER(ac.prop_body_Type) = UPPER(?)');
-                params.push(filter.bodyType)
-            }
-
-            if (filter.engineType) {
-                whereConditions.push('UPPER(ac.prop_engine_type) = UPPER(?)');
-                params.push(filter.engineType)
-            }
-
-            if (filter.driveType) {
-                whereConditions.push('UPPER(ac.prop_drive) = UPPER(?)');
-                params.push(filter.driveType)
-            }
-
-            if (filter.wheelType) {
-                whereConditions.push('UPPER(ac.prop_steering_wheel) = UPPER(?)');
-                params.push(filter.wheelType)
-            }
-
-            if (filter.engineCapacity) {
-                whereConditions.push('UPPER(ac.prop_steering_wheel) = UPPER(?)');
-                params.push(filter.engineCapacity)
-            }
-
-
-            if (filter.brand) {
-                whereConditions.push('UPPER(ac.prop_brand) = UPPER(?)');
-                params.push(filter.brand)
-            }
-
-            // кластер модели («Rio» + «Rio X-Line» + «RioX») с посадочной страницы
-            if (filter.models) {
-                const models = (Array.isArray(filter.models) ? filter.models : String(filter.models).split(','))
-                    .map(model => String(model).trim())
-                    .filter(Boolean)
-                if (models.length) {
-                    // UPPER считаем в SQLite: встроенный UPPER меняет регистр только у латиницы,
-                    // а JS toUpperCase поднимает и кириллицу — сравнение «ГАЗЕЛЬ NEXT» с «ГАЗель Next» не совпадало
-                    whereConditions.push(`UPPER(ac.prop_model) IN (${models.map(() => 'UPPER(?)').join(',')})`);
-                    params.push(...models)
-                }
-            }
-
-            if (filter.modelId) {
-                whereConditions.push('ac.section = ?');
-                params.push(filter.modelId)
-            }
-
-            if (filter.color) {
-                whereConditions.push('UPPER(ac.prop_color) = UPPER(?)');
-                params.push(filter.color)
-            }
+            const {whereConditions, params} = this.buildWhere(filter)
 
             let query = baseQuery;
 
