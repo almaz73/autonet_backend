@@ -2,7 +2,7 @@ import fs from "node:fs";
 import * as os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
-export const Version = 'ver.3.600 - новые автомобили наряду с подержанными'
+export const Version = 'ver.3.601 - новые автомобили, обновление'
 
 export const isLocal = os.platform() === 'win32'
 export const devMode = false // для тестирования
@@ -100,11 +100,11 @@ export let xmlNewCarsUrls = [
         brand: "Belgee",
         link: "	https://autoxml.4px.tech/export/da48bb813a82b363dd254cbe7067e563.xml"
     },
-    {
-        address: "Самара",
-        brand: "Solaris",
-        link: "	https://autoxml.4px.tech/export/ac99d7fdcaf5b18cd116aaff57c23179.xml"
-    },
+    // {
+    //     address: "Самара",
+    //     brand: "Solaris",
+    //     link: "	https://autoxml.4px.tech/export/ac99d7fdcaf5b18cd116aaff57c23179.xml"
+    // },
     {
         address: "Самара",
         brand: "KGM",
@@ -139,11 +139,11 @@ export let xmlNewCarsUrls = [
     //     address: "НВП",
     //     link: "	https://autoxml.4px.tech/export/0daa8f5d089dbe6032d47bc520f26ffb.xml"
     // },
-    {
-        address: "Альметьевск",
-        brand: "Haval PRO",
-        link: "	https://autoxml.4px.tech/export/50c16f74d4d89498be95c4b61a8b022c.xml"
-    },
+    // {
+    //     address: "Альметьевск",
+    //     brand: "Haval PRO",
+    //     link: "	https://autoxml.4px.tech/export/50c16f74d4d89498be95c4b61a8b022c.xml"
+    // },
     {
         address: "Нижнекамск",
         brand: "Haval",

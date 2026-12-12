@@ -48,6 +48,7 @@ export async function startUpdate(step = 0) {
     // 8. Публикация БД
     // 9. Сохранение истории
     // 10. Товарный фид (yml.xml)
+    // 11. sitemap.xml (последним шагом: по нему видно фактический конец обновления)
     const startTime = performance.now();
     let abortedStep = 0
 
@@ -77,6 +78,11 @@ export async function startUpdate(step = 0) {
     await runStep(8, true, () => _publicBD(db))
     // await runStep(9, false, () => _updHistory())
     await runStep(10, false, () => _createYmlFeed(db))
+    // createSitemap.js — скрипт с побочным эффектом при импорте: перезаписывает sitemap.xml
+    await runStep(11, false, async () => {
+        await import('./createSitemap.js')
+        return ' sitemap.xml обновлён'
+    })
 
     if (abortedStep) addReportAboutUpdate(`\n:: Обновление остановлено на шаге ${abortedStep} ::`)
 
