@@ -102,6 +102,12 @@ class GetListService {
             params.push(filter.modelId)
         }
 
+        // модель по названию: у авто из фидов новых раздел каталога не заполнен
+        if (filter.model) {
+            whereConditions.push('UPPER(ac.prop_model) = UPPER(?)');
+            params.push(filter.model)
+        }
+
         if (filter.color) {
             whereConditions.push('UPPER(ac.prop_color) = UPPER(?)');
             params.push(filter.color)

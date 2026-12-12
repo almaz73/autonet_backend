@@ -14,6 +14,13 @@ const AGGREGATE_CACHE_TTL = 60 * 1000
 let carCountCache = {at: 0, data: null}
 let catalogStatsCache = {at: 0, data: null}
 
+// срез каталога для словарей комбобоксов: пусто — все авто, new/used — только свой тип
+function autoTypeSql(autoType) {
+    if (autoType === 'new') return ' AND COALESCE(old, 1) = 0'
+    if (autoType === 'used') return ' AND COALESCE(old, 1) = 1'
+    return ''
+}
+
 class CityListService {
     async getAutoByParams(brand, model, linkId, isSmallPhoto) {
         const result = await this.getAutoByLinkId(linkId, isSmallPhoto)
@@ -582,7 +589,7 @@ class CityListService {
     }
 
 
-    async getCitiesFromACar() {
+    async getCitiesFromACar(autoType) {
         const db = global.db
         try {
             // Query the a_car table for distinct cities
@@ -591,7 +598,7 @@ class CityListService {
                 SELECT DISTINCT prop_city as city
                 FROM a_car
                 WHERE prop_city IS NOT NULL
-                  AND prop_city != ''
+                  AND prop_city != ''${autoTypeSql(autoType)}
 --                 ORDER BY prop_city ASC
             `);
 
@@ -603,7 +610,7 @@ class CityListService {
         }
     }
 
-    async getGearboxTypes() {
+    async getGearboxTypes(autoType) {
         const db = global.db
         try {
             // Query the a_car table for distinct transmission types
@@ -612,7 +619,7 @@ class CityListService {
                 SELECT DISTINCT prop_transmission_type
                 FROM a_car
                 WHERE prop_transmission_type IS NOT NULL
-                  AND prop_transmission_type != ''
+                  AND prop_transmission_type != ''${autoTypeSql(autoType)}
 --                 ORDER BY prop_transmission_type ASC
             `);
 
@@ -627,7 +634,7 @@ class CityListService {
         }
     }
 
-    async getEngineTypes() {
+    async getEngineTypes(autoType) {
         const db = global.db
         try {
             // Query the a_car table for distinct engine types
@@ -636,7 +643,7 @@ class CityListService {
                 SELECT DISTINCT prop_engine_type
                 FROM a_car
                 WHERE prop_engine_type IS NOT NULL
-                  AND prop_engine_type != ''
+                  AND prop_engine_type != ''${autoTypeSql(autoType)}
 --                 ORDER BY prop_engine_type ASC
             `);
 
@@ -651,7 +658,7 @@ class CityListService {
         }
     }
 
-    async getDriveTypes() {
+    async getDriveTypes(autoType) {
         const db = global.db
         try {
             // Query the a_car table for distinct engine types
@@ -660,7 +667,7 @@ class CityListService {
                 SELECT DISTINCT prop_drive
                 FROM a_car
                 WHERE prop_drive IS NOT NULL
-                  AND prop_drive != ''
+                  AND prop_drive != ''${autoTypeSql(autoType)}
 --                 ORDER BY prop_drive ASC
             `);
 
@@ -675,7 +682,7 @@ class CityListService {
         }
     }
 
-    async getWheelTypes() {
+    async getWheelTypes(autoType) {
         const db = global.db
         try {
             // Query the a_car table for distinct engine types
@@ -684,7 +691,7 @@ class CityListService {
                 SELECT DISTINCT prop_steering_wheel
                 FROM a_car
                 WHERE prop_steering_wheel IS NOT NULL
-                  AND prop_steering_wheel != ''
+                  AND prop_steering_wheel != ''${autoTypeSql(autoType)}
 --                 ORDER BY prop_steering_wheel ASC
             `);
 
@@ -699,7 +706,7 @@ class CityListService {
         }
     }
 
-    async getBodyTypes() {
+    async getBodyTypes(autoType) {
         const db = global.db
         try {
             // Query the a_car table for distinct engine types
@@ -708,7 +715,7 @@ class CityListService {
                 SELECT DISTINCT prop_body_type
                 FROM a_car
                 WHERE prop_body_type IS NOT NULL
-                  AND prop_body_type != ''
+                  AND prop_body_type != ''${autoTypeSql(autoType)}
 --                 ORDER BY prop_body_type ASC
             `);
 
@@ -723,7 +730,7 @@ class CityListService {
         }
     }
 
-    async getColorList() {
+    async getColorList(autoType) {
         const db = global.db
         try {
             // Query the a_car table for distinct engine types
@@ -732,7 +739,7 @@ class CityListService {
                 SELECT DISTINCT prop_color
                 FROM a_car
                 WHERE prop_color IS NOT NULL
-                  AND prop_color != ''
+                  AND prop_color != ''${autoTypeSql(autoType)}
 --                 ORDER BY prop_color ASC
             `);
 

@@ -223,10 +223,34 @@ class Controllers {
         return false
     }
 
+    // модели марки для комбобокса: в срезе типа остаются только модели, где есть такие авто
     async getModelList(req, res) {
         try {
-            const list = await A_section.getModelList(req.query.brandId)
-            res.json(list);
+            const autoType = req.query.autoType === 'new' || req.query.autoType === 'used' ? req.query.autoType : ''
+            let brand = String(req.query.brand || '')
+            const brandId = req.query.brandId
+            if (!brand && brandId) {
+                const section = await A_car.getSectionInfo(brandId)
+                brand = section && section.brand || ''
+            }
+            if (!brand) return res.json(brandId ? await A_section.getModelList(brandId) : [])
+
+            const [models, sections] = await Promise.all([
+                A_car.getModelCounts(brand),
+                brandId ? A_section.getModelList(brandId) : Promise.resolve([])
+            ])
+            // раздел каталога нужен для фильтра по section; у авто из фидов новых его нет —
+            // такую модель фильтруем по названию, поэтому id может быть null
+            const sectionIds = new Map(sections.map(el => [String(el.name).toUpperCase(), el.id]))
+            const countKey = autoType === 'new' ? 'newCount' : autoType === 'used' ? 'usedCount' : 'count'
+
+            res.json(models
+                .filter(row => (Number(row[countKey]) || 0) > 0)
+                .sort((a, b) => (Number(b[countKey]) || 0) - (Number(a[countKey]) || 0))
+                .map(row => ({
+                    id: sectionIds.get(String(row.model).toUpperCase()) || null,
+                    name: row.model
+                })))
         } catch (error) {
             console.error('Error getModelList:', error);
             res.status(500).json({error: error.message});
@@ -235,7 +259,7 @@ class Controllers {
 
     async getCities(req, res) {
         try {
-            const list = await A_car.getCitiesFromACar()
+            const list = await A_car.getCitiesFromACar(req.query.autoType)
             res.json(list);
         } catch (error) {
             console.error('Error getCities:', error);
@@ -245,7 +269,7 @@ class Controllers {
 
     async getGearboxTypes(req, res) {
         try {
-            const list = await A_car.getGearboxTypes()
+            const list = await A_car.getGearboxTypes(req.query.autoType)
             res.json(list);
         } catch (error) {
             console.error('Error getGearboxTypes:', error);
@@ -255,7 +279,7 @@ class Controllers {
 
     async getEngineTypes(req, res) {
         try {
-            const list = await A_car.getEngineTypes()
+            const list = await A_car.getEngineTypes(req.query.autoType)
             res.json(list);
         } catch (error) {
             console.error('Error getting cars:', error);
@@ -265,7 +289,7 @@ class Controllers {
 
     async getDriveTypes(req, res) {
         try {
-            const list = await A_car.getDriveTypes()
+            const list = await A_car.getDriveTypes(req.query.autoType)
             res.json(list);
         } catch (error) {
             console.error('Error getDriveTypes:', error);
@@ -275,7 +299,7 @@ class Controllers {
 
     async getWheelTypes(req, res) {
         try {
-            const list = await A_car.getWheelTypes()
+            const list = await A_car.getWheelTypes(req.query.autoType)
             res.json(list);
         } catch (error) {
             console.error('Error ggetWheelTypes:', error);
@@ -285,7 +309,7 @@ class Controllers {
 
     async getBodyTypes(req, res) {
         try {
-            const list = await A_car.getBodyTypes()
+            const list = await A_car.getBodyTypes(req.query.autoType)
             res.json(list);
         } catch (error) {
             console.error('Error getBodyTypes:', error);
@@ -295,7 +319,7 @@ class Controllers {
 
     async getColorList(req, res) {
         try {
-            const list = await A_car.getColorList()
+            const list = await A_car.getColorList(req.query.autoType)
             res.json(list);
         } catch (error) {
             console.error('Error getColorList:', error);
