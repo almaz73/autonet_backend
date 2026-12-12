@@ -5,15 +5,23 @@ import {createHash} from 'node:crypto'
 import {xmlUrls, xmlNewCarsUrls, FolderLINKS} from '../constants.js'
 import {transporterYandex, yandexFrom} from '../post/nodemailerYandex.js'
 
-// Раз в час собирает время обновления XML-фидов (xmlUrls и xmlNewCarsUrls из constants.js)
-// и отправляет отчёт на почту. Запуск на сервере — по cron:
-// 5 * * * * cd /path/to/autonet_backend && node src/new_build/checkingFileUpdateTimes.js
-// Ручная проверка без письма: node src/new_build/checkingFileUpdateTimes.js --no-email
+// Разово запускаемый наблюдатель за XML-фидами (xmlUrls и xmlNewCarsUrls из constants.js):
+// в течение 9 часов опрашивает файлы, запоминает каждое обновление
+// и в конце отправляет на почту расписание вида «фид обновляется в 06:30, 12:30, 16:00».
+// Запуск на сервере как отдельный долгий процесс, НЕ по cron:
+//   nohup node src/new_build/checkingFileUpdateTimes.js > /tmp/xml-update-times.log 2>&1 &
+// Проверка без письма с коротким окном: node src/new_build/checkingFileUpdateTimes.js --hours=0.05 --interval=0.5 --no-email
+// Если процесс упал и перезапущен до конца окна, наблюдение продолжится с накопленными данными.
 
 const TO = 'almaz73@gmail.com'
 const SUBJECT = 'Времена обновления XML'
+const DEFAULT_HOURS = 9
+const DEFAULT_INTERVAL_MIN = 10
 
-// состояние между запусками: последние заголовки/хеши фидов и время их изменений за сегодня.
+// Время фидов приводим к Москве: Last-Modified приходит в UTC
+const TZ = 'Europe/Moscow'
+
+// состояние между опросами и между перезапусками процесса.
 // Храним во FRONT/LINKS, а не в src: иначе nodemon перезапустит бэкенд на каждую запись
 const STATE_PATH = path.join(FolderLINKS, 'xmlUpdateTimes.json')
 
@@ -21,6 +29,16 @@ const HEAD_TIMEOUT = 20_000
 const GET_TIMEOUT = 120_000
 const CONCURRENCY = 3
 
+function argNumber(name, fallback) {
+    const prefix = `--${name}=`
+    const found = process.argv.find((arg) => arg.startsWith(prefix))
+    if (!found) return fallback
+    const value = Number.parseFloat(found.slice(prefix.length).replace(',', '.'))
+    return Number.isFinite(value) && value > 0 ? value : fallback
+}
+
+const hours = argNumber('hours', DEFAULT_HOURS)
+const intervalMin = Math.max(argNumber('interval', DEFAULT_INTERVAL_MIN), 0.2)
 const sendMail = !process.argv.includes('--no-email')
 
 function buildFeeds() {
@@ -28,6 +46,7 @@ function buildFeeds() {
         url,
         name: path.basename(new URL(url).pathname),
         group: 'с пробегом',
+        kind: 'used',
     }))
 
     const fresh = xmlNewCarsUrls
@@ -38,6 +57,7 @@ function buildFeeds() {
                 url,
                 name: [brand, address].filter(Boolean).join(' / '),
                 group: 'новые',
+                kind: 'new', // у 4px нет Last-Modified/ETag — сравниваем содержимое файла
             }
         })
         .filter(Boolean)
@@ -45,27 +65,14 @@ function buildFeeds() {
     return [...used, ...fresh]
 }
 
-function todayKey() {
-    const now = new Date()
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-}
-
 function loadState() {
-    let state = null
     try {
-        state = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'))
+        const state = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'))
+        if (state && typeof state === 'object' && state.feeds) return state
     } catch {
-        // первого запуска или битого файла — просто начинаем с чистого состояния
+        // первого запуска или битого файла — начинаем с чистого состояния
     }
-    if (!state || typeof state !== 'object' || !state.feeds) state = {date: todayKey(), feeds: {}}
-
-    // новый день — историю обновлений начинаем заново, но отпечатки файлов оставляем,
-    // чтобы первый запуск дня не пометил все XML как обновлённые
-    if (state.date !== todayKey()) {
-        state.date = todayKey()
-        for (const rec of Object.values(state.feeds)) rec.updates = []
-    }
-    return state
+    return {feeds: {}}
 }
 
 function saveState(state) {
@@ -79,63 +86,102 @@ async function readHeadInfo(url) {
     return {
         lastModified: res.headers.get('last-modified'),
         etag: res.headers.get('etag'),
-        hash: null,
-        size: Number(res.headers.get('content-length')) || null,
     }
 }
 
-async function readContentInfo(url) {
+async function readContentHash(url) {
     const res = await fetch(url, {redirect: 'follow', signal: AbortSignal.timeout(GET_TIMEOUT)})
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const buffer = Buffer.from(await res.arrayBuffer())
-    return {
-        lastModified: res.headers.get('last-modified'),
-        etag: res.headers.get('etag'),
-        hash: createHash('sha256').update(buffer).digest('hex'),
-        size: buffer.length,
-    }
+    return {key: 'h:' + createHash('sha256').update(buffer).digest('hex'), fileTime: null}
 }
 
-async function readFeedInfo(url) {
-    const info = await readHeadInfo(url)
-    // у autoxml нет ни Last-Modified, ни ETag — изменение видно только по содержимому
-    if (!info.lastModified && !info.etag) return readContentInfo(url)
-    return info
-}
-
-async function checkFeed(feed, state) {
-    const prev = state.feeds[feed.url] || {updates: []}
-    const now = new Date().toISOString()
-
-    let info
+// cartat: время отдаёт Last-Modified; если заголовка нет — версия по ETag (без точного времени)
+async function readUsedFeed(url) {
+    let head = null
     try {
-        info = await readFeedInfo(feed.url)
-    } catch (headError) {
-        // HEAD поддерживают не все серверы — пробуем обычным запросом
-        try {
-            info = await readContentInfo(feed.url)
-        } catch (error) {
-            return {feed, status: 'error', message: error?.message || String(error), rec: prev}
+        head = await readHeadInfo(url)
+    } catch {
+        // HEAD поддерживают не все серверы — ниже скачаем файл и посчитаем хеш
+    }
+
+    if (head?.lastModified) {
+        const date = new Date(head.lastModified)
+        if (!Number.isNaN(date.getTime())) return {key: 't:' + date.toISOString(), fileTime: date.toISOString()}
+    }
+    if (head?.etag) return {key: 'e:' + head.etag, fileTime: null}
+    return readContentHash(url)
+}
+
+// 4px: служебных заголовков нет. Атрибут date в начале файла — время генерации экспорта
+// по запросу (кэш ~2 мин), а не время обновления данных, поэтому его из сравнения исключаем:
+// иначе каждый опрос выглядел бы как новое обновление. Сравниваем остальное содержимое.
+async function readNewFeed(url) {
+    const res = await fetch(url, {redirect: 'follow', signal: AbortSignal.timeout(GET_TIMEOUT)})
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+
+    const reader = res.body.getReader()
+    const hash = createHash('sha256')
+    let prefix = Buffer.alloc(0)
+    let started = false
+
+    while (true) {
+        const {done, value} = await reader.read()
+        if (done) break
+        const chunk = Buffer.from(value)
+
+        if (started) {
+            hash.update(chunk)
+            continue
+        }
+
+        prefix = Buffer.concat([prefix, chunk])
+        const tagStart = prefix.indexOf('<data')
+        const tagEnd = tagStart === -1 ? -1 : prefix.indexOf(0x3e, tagStart) // '>'
+        if (tagEnd !== -1) {
+            hash.update(prefix.subarray(tagEnd + 1)) // всё после <data date="...">
+            prefix = null
+            started = true
         }
     }
 
-    const changed =
-        (prev.lastModified && info.lastModified && prev.lastModified !== info.lastModified) ||
-        (prev.etag && info.etag && prev.etag !== info.etag) ||
-        (prev.hash && info.hash && prev.hash !== info.hash)
-    const first = !prev.lastModified && !prev.etag && !prev.hash
-
-    const rec = {
-        lastModified: info.lastModified || null,
-        etag: info.etag || null,
-        hash: info.hash || null,
-        size: info.size || null,
-        checkedAt: now,
-        updates: Array.isArray(prev.updates) ? prev.updates : [],
+    if (!started) {
+        // тега не нашли — сравниваем файл целиком
+        hash.update(prefix || Buffer.alloc(0))
     }
-    if (changed) rec.updates = [...rec.updates, {at: now, fileTime: info.lastModified || null}].slice(-48)
+    return {key: 'h:' + hash.digest('hex'), fileTime: null}
+}
 
-    return {feed, status: changed ? 'updated' : first ? 'first' : 'unchanged', rec}
+function readFeedInfo(feed) {
+    return feed.kind === 'new' ? readNewFeed(feed.url) : readUsedFeed(feed.url)
+}
+
+async function pollFeed(feed, state, observedAt) {
+    const rec = state.feeds[feed.url] || {updates: []}
+    Object.assign(rec, {name: feed.name, group: feed.group, kind: feed.kind})
+    if (!Array.isArray(rec.updates)) rec.updates = []
+
+    let info
+    try {
+        info = await readFeedInfo(feed)
+    } catch (error) {
+        rec.error = {at: observedAt, message: error?.message || String(error)}
+        state.feeds[feed.url] = rec
+        return {feed, rec, changed: false, error: rec.error}
+    }
+
+    // первая версия — это база для сравнения, а не обновление внутри окна наблюдения
+    const first = !rec.lastSeen
+    const changed = !first && rec.lastSeen !== info.key
+    if (changed) {
+        rec.updates.push({at: info.fileTime || observedAt, observedAt, exact: Boolean(info.fileTime)})
+    }
+    rec.lastSeen = info.key
+    rec.lastSeenAt = observedAt
+    rec.error = null
+    state.feeds[feed.url] = rec
+
+    return {feed, rec, changed, first}
 }
 
 async function mapLimit(items, limit, fn) {
@@ -151,59 +197,75 @@ async function mapLimit(items, limit, fn) {
     return results
 }
 
+function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
 function formatDateTime(value) {
     const date = new Date(value)
     if (!value || Number.isNaN(date.getTime())) return '—'
-    return date.toLocaleString('ru-RU', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})
+    return date.toLocaleString('ru-RU', {
+        day: '2-digit',
+        month: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: TZ,
+    })
 }
 
 function formatTime(value) {
     const date = new Date(value)
     if (Number.isNaN(date.getTime())) return '—'
-    return date.toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'})
+    return date.toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit', timeZone: TZ})
 }
 
-function buildReport(results, checkedAt) {
-    const updated = results.filter((item) => item.status === 'updated')
-    const errors = results.filter((item) => item.status === 'error')
-    const unchanged = results.filter((item) => item.status === 'unchanged' || item.status === 'first')
+function formatUpdateTimes(updates) {
+    const sorted = [...updates].sort((a, b) => new Date(a.at) - new Date(b.at))
+    const times = new Map()
+    for (const entry of sorted) {
+        const time = formatTime(entry.at)
+        if (!times.has(time)) times.set(time, entry.exact ? time : '≈' + time)
+    }
+    return [...times.values()].join(', ')
+}
+
+function buildReport(state, reason) {
+    const feeds = buildFeeds()
+    const rows = feeds.map((feed) => {
+        const rec = state.feeds[feed.url] || {updates: []}
+        return {feed, rec, times: formatUpdateTimes(rec.updates || [])}
+    })
+
+    const withUpdates = rows.filter(({times}) => times)
+    const withoutUpdates = rows.filter(({times}) => !times)
+    const errorCount = rows.filter(({rec}) => rec.error).length
 
     const lines = []
     lines.push('Времена обновления XML')
-    lines.push(`Проверка: ${formatDateTime(checkedAt)} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`)
-    lines.push(`Всего XML: ${results.length}; обновились за час: ${updated.length}; ошибок: ${errors.length}`)
+    if (reason) lines.push(reason)
+    lines.push(`Наблюдение: ${formatDateTime(state.run.startedAt)} — ${formatDateTime(state.run.finishedAt)} (${TZ})`)
+    lines.push(`Интервал опроса: ${state.run.intervalMin} мин; всего XML: ${rows.length}; с обновлениями: ${withUpdates.length}; ошибок при последнем опросе: ${errorCount}`)
+    lines.push('')
+    lines.push('Время московское. Для cartat — время из Last-Modified, для 4px — момент, когда заметили изменение содержимого («≈», точность — интервал опроса).')
     lines.push('')
 
-    if (updated.length) {
-        lines.push(`=== ОБНОВЛЕНО (${updated.length}) ===`)
-        for (const {feed, rec} of updated) {
-            const last = rec.updates[rec.updates.length - 1]
-            // у файлов с Last-Modified пишем время самого файла, у остальных — когда заметили изменение
-            const times = rec.updates.map((entry) => formatTime(entry.fileTime || entry.at)).join(', ')
-            const when = last.fileTime
-                ? `файл от ${formatDateTime(last.fileTime)}`
-                : `изменение замечено в ${formatTime(last.at)}`
-            lines.push(`  ОБНОВЛЕНО  ${feed.name} [${feed.group}] — ${when}; сегодня: ${times}`)
+    let n = 0
+    if (withUpdates.length) {
+        for (const {feed, rec, times} of withUpdates) {
+            n++
+            const label = feed.kind === 'new' ? ` (${feed.name})` : ''
+            const errorNote = rec.error ? `; сейчас ошибка: ${rec.error.message}` : ''
+            lines.push(`${n}. ${feed.url}${label} — обновляется в ${times}${errorNote}`)
         }
         lines.push('')
     }
 
-    if (unchanged.length) {
-        lines.push(`=== БЕЗ ИЗМЕНЕНИЙ (${unchanged.length}) ===`)
-        for (const {feed, rec, status} of unchanged) {
-            const basis = rec.lastModified
-                ? `файл от ${formatDateTime(rec.lastModified)}`
-                : 'обновлений сегодня не замечено'
-            const note = status === 'first' ? ', первая проверка' : ''
-            lines.push(`  ${feed.name} [${feed.group}] — ${basis}${note}`)
-        }
-        lines.push('')
-    }
-
-    if (errors.length) {
-        lines.push(`=== ОШИБКИ (${errors.length}) ===`)
-        for (const {feed, message} of errors) {
-            lines.push(`  ${feed.name} [${feed.group}] — ОШИБКА: ${message}`)
+    if (withoutUpdates.length) {
+        lines.push(`=== БЕЗ ОБНОВЛЕНИЙ ЗА ПЕРИОД (${withoutUpdates.length}) ===`)
+        for (const {feed, rec} of withoutUpdates) {
+            n++
+            const errorNote = rec.error ? ` — ошибка: ${rec.error.message}` : ''
+            lines.push(`${n}. ${feed.url}${errorNote}`)
         }
         lines.push('')
     }
@@ -211,29 +273,84 @@ function buildReport(results, checkedAt) {
     return lines.join('\n')
 }
 
-const checkedAt = new Date().toISOString()
 const feeds = buildFeeds()
-const state = loadState()
+const intervalMs = intervalMin * 60_000
+const startedNow = Date.now()
 
-console.log(`Проверяем ${feeds.length} XML-фидов...`)
-const results = await mapLimit(feeds, CONCURRENCY, (feed) => checkFeed(feed, state))
-
-// в состоянии оставляем только актуальные фиды
-state.feeds = {}
-for (const result of results) state.feeds[result.feed.url] = result.rec
-saveState(state)
-
-const report = buildReport(results, checkedAt)
-console.log(report)
-
-if (sendMail) {
-    await transporterYandex.sendMail({
-        from: yandexFrom,
-        to: TO,
-        subject: SUBJECT,
-        text: report,
-    })
-    console.log(`Отчёт отправлен на ${TO}`)
+let state = loadState()
+const resumable = state.run && !state.run.completed && Date.parse(state.run.endsAt) > startedNow
+if (!resumable) {
+    state = {
+        version: 2,
+        run: {
+            startedAt: new Date(startedNow).toISOString(),
+            endsAt: new Date(startedNow + hours * 3600_000).toISOString(),
+            hours,
+            intervalMin,
+            completed: false,
+        },
+        feeds: {},
+    }
 } else {
-    console.log('Отправка письма пропущена (--no-email)')
+    console.log(`Продолжаем прерванное наблюдение до ${formatDateTime(state.run.endsAt)}`)
 }
+
+const endsAt = Date.parse(state.run.endsAt)
+let finished = false
+
+async function finish(reason) {
+    if (finished) return
+    finished = true
+    state.run.completed = true
+    state.run.finishedAt = new Date().toISOString()
+    saveState(state)
+
+    const report = buildReport(state, reason)
+    console.log(report)
+
+    if (sendMail) {
+        await transporterYandex.sendMail({
+            from: yandexFrom,
+            to: TO,
+            subject: `${SUBJECT} — итог за ${formatTime(state.run.startedAt)}–${formatTime(state.run.finishedAt)}`,
+            text: report,
+        })
+        console.log(`Отчёт отправлен на ${TO}`)
+    } else {
+        console.log('Отправка письма пропущена (--no-email)')
+    }
+}
+
+// долгий процесс: даём возможность остановить вручную и всё равно получить отчёт
+for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.on(signal, () => {
+        finish(`Наблюдение остановлено досрочно (${signal})`)
+            .catch((error) => console.error('Ошибка при отправке отчёта:', error))
+            .finally(() => process.exit(0))
+    })
+}
+
+console.log(`Наблюдаем за ${feeds.length} XML-фидами ${state.run.hours} ч, опрос каждые ${intervalMin} мин...`)
+
+let nextPoll = Date.now()
+let pollNumber = 0
+while (!finished) {
+    pollNumber++
+    const observedAt = new Date().toISOString()
+    const results = await mapLimit(feeds, CONCURRENCY, (feed) => pollFeed(feed, state, observedAt))
+    saveState(state)
+
+    const changed = results.filter((result) => result.changed)
+    const errors = results.filter((result) => result.error)
+    console.log(`[${formatDateTime(observedAt)}] опрос ${pollNumber}: обновились ${changed.length}, ошибок ${errors.length}, всего ${feeds.length}`)
+    for (const {feed, rec} of changed) {
+        console.log(`  + ${feed.name} [${feed.group}]: ${formatTime(rec.updates[rec.updates.length - 1].at)}`)
+    }
+
+    const remaining = endsAt - Date.now()
+    if (remaining <= 0) break
+    nextPoll = Math.max(nextPoll + intervalMs, Date.now())
+    await sleep(Math.min(Math.max(nextPoll - Date.now(), 0), remaining))
+}
+
+await finish()
