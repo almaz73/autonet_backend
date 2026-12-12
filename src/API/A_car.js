@@ -362,6 +362,8 @@ class CityListService {
                 SELECT prop_brand as brand,
                        prop_model as model,
                        COUNT(*)   as count,
+                       SUM(CASE WHEN COALESCE(old, 1) = 0 THEN 1 ELSE 0 END) as newCount,
+                       SUM(CASE WHEN COALESCE(old, 1) = 1 THEN 1 ELSE 0 END) as usedCount,
                        MIN(price) as priceFrom,
                        MAX(price) as priceTo,
                        MIN(prop_year) as yearFrom,
@@ -547,7 +549,9 @@ class CityListService {
             }
             // language=SQLite
             return await db.all(`
-                SELECT prop_model as model, prop_city as city, COUNT(*) as count
+                SELECT prop_model as model, prop_city as city, COUNT(*) as count,
+                       SUM(CASE WHEN COALESCE(old, 1) = 0 THEN 1 ELSE 0 END) as newCount,
+                       SUM(CASE WHEN COALESCE(old, 1) = 1 THEN 1 ELSE 0 END) as usedCount
                 FROM a_car
                 WHERE ${where}
                 GROUP BY prop_model, prop_city`, params)

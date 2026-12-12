@@ -60,6 +60,8 @@ function isModelVariant(slug, base) {
 
 function addStats(cluster, row) {
     cluster.count += Number(row.count) || 0
+    cluster.newCount += Number(row.newCount) || 0
+    cluster.usedCount += Number(row.usedCount) || 0
     const priceFrom = Number(row.priceFrom)
     const priceTo = Number(row.priceTo)
     const yearFrom = Number(row.yearFrom)
@@ -100,6 +102,8 @@ export function buildModelClusters(rows) {
                 display: displayModel(row.model),
                 models: [],
                 count: 0,
+                newCount: 0,
+                usedCount: 0,
                 priceFrom: null,
                 priceTo: null,
                 yearFrom: null,
@@ -126,8 +130,10 @@ export function buildCityMap(rows) {
     for (const row of rows) {
         const slug = catalogSlug(row.city)
         if (!slug) continue
-        const city = cities.get(slug) || {slug, name: row.city, count: 0}
+        const city = cities.get(slug) || {slug, name: row.city, count: 0, newCount: 0, usedCount: 0}
         city.count += Number(row.count) || 0
+        city.newCount += Number(row.newCount) || 0
+        city.usedCount += Number(row.usedCount) || 0
         cities.set(slug, city)
     }
     return cities

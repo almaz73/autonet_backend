@@ -232,7 +232,7 @@
                 <div class='list_brands' data-brand-type='<%= type %>'<% if (type) { %> hidden<% } %>>
                     <% list.forEach(function(el) { %>
                         <div>
-                            <a href='/cars/<%= el.latBrand %><%= type ? '?autoType=' + type : '' %>'>
+                            <a href='/cars/<%= el.latBrand %><%= type ? '/' + type : '' %>'>
                                 <span class='icon' style="width: 37px;height: 29px"></span>
                                 <span class='text'><%= el.name.toUpperCase() %></span>
                                 <span class='total'><%= el.count %></span>

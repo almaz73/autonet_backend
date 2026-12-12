@@ -55,7 +55,7 @@
                 <div class='list_brands'>
                     <% newBrands.forEach(function(el) { %>
                         <div>
-                            <a href='/cars/<%= el.slug %>?autoType=new'>
+                            <a href='/cars/<%= el.slug %>/new'>
                                 <span class='icon'>
                                     <img src='<%= el.imgSrc %>' alt='' class='d-block' loading='lazy'>
                                 </span>
@@ -76,7 +76,7 @@
                 <div class='list_brands'>
                     <% usedBrands.forEach(function(el) { %>
                         <div>
-                            <a href='/cars/<%= el.slug %>?autoType=used'>
+                            <a href='/cars/<%= el.slug %>/used'>
                                 <span class='icon'>
                                     <img src='<%= el.imgSrc %>' alt='' class='d-block' loading='lazy'>
                                 </span>

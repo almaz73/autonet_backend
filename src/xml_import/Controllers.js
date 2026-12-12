@@ -211,9 +211,16 @@ class Controllers {
         }
 
         let brand = this.listBrands.find(el => val.toUpperCase().includes(el))
-        if (brand) return res.redirect(301, `/cars/${this.brandSlug(brand)}`);
+        if (brand) {
+            res.redirect(301, `/cars/${this.brandSlug(brand)}`)
+            return true
+        }
 
-        if (val.toUpperCase().includes('CARS')) return res.redirect(301, `/cars`);
+        if (val.toUpperCase().includes('CARS')) {
+            res.redirect(301, `/cars`)
+            return true
+        }
+        return false
     }
 
     async getModelList(req, res) {

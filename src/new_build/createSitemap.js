@@ -173,7 +173,27 @@ async function addCatalogPages() {
         mode: sqlite3.OPEN_READONLY,
     })
 
+    // количество новых и б/у в каждой группе: тип авто в адресе индексируем,
+    // только когда его выборка отличается от общей страницы
+    const autoTypeSums = `
+        COUNT(*) as count,
+        SUM(CASE WHEN COALESCE(old, 1) = 0 THEN 1 ELSE 0 END) as newCount,
+        SUM(CASE WHEN COALESCE(old, 1) = 1 THEN 1 ELSE 0 END) as usedCount`
+
     try {
+        // /cars/used и /cars/new — срезы всего каталога
+        const totals = await db.get(`SELECT ${autoTypeSums} FROM a_car`)
+        addAutoTypeLinks(`${SITE_ORIGIN}/cars`, totals)
+
+        const brandCountRows = await db.all(`
+            SELECT UPPER(prop_brand) as brand, ${autoTypeSums}
+            FROM a_car
+            WHERE prop_brand IS NOT NULL
+              AND prop_brand != ''
+            GROUP BY UPPER(prop_brand)
+        `)
+        const brandCounts = new Map(brandCountRows.map(row => [String(row.brand).toUpperCase(), row]))
+
         const brands = await db.all(`
             SELECT sec.brand as name
             FROM a_section sec
@@ -185,9 +205,11 @@ async function addCatalogPages() {
         for (const brand of brands) {
             const brandSlugValue = catalogSlug(brand.name)
             if (!brandSlugValue) continue
+            const brandPath = `${SITE_ORIGIN}/cars/${brandSlugValue}`
+            addAutoTypeLinks(brandPath, brandCounts.get(String(brand.name).toUpperCase()))
 
             const modelRows = await db.all(`
-                SELECT prop_model as model, COUNT(*) as count
+                SELECT prop_model as model, ${autoTypeSums}
                 FROM a_car
                 WHERE UPPER(prop_brand) = UPPER(?)
                   AND prop_model IS NOT NULL
@@ -197,7 +219,7 @@ async function addCatalogPages() {
             const {clusters} = buildModelClusters(modelRows)
 
             const cityRows = await db.all(`
-                SELECT prop_model as model, prop_city as city, COUNT(*) as count
+                SELECT prop_model as model, prop_city as city, ${autoTypeSums}
                 FROM a_car
                 WHERE UPPER(prop_brand) = UPPER(?)
                   AND prop_model IS NOT NULL
@@ -209,18 +231,33 @@ async function addCatalogPages() {
 
             for (const cluster of clusters.values()) {
                 if (cluster.count < MODEL_MIN_CARS) continue
-                addLink(`${SITE_ORIGIN}/cars/${brandSlugValue}/${cluster.slug}`)
+                const modelPath = `${brandPath}/${cluster.slug}`
+                addLink(modelPath)
+                addAutoTypeLinks(modelPath, cluster)
 
                 const cities = clusterCityCounts(cityRows, cluster)
                 for (const city of cities.values()) {
                     if (city.count < CITY_MODEL_MIN_CARS) continue
-                    addLink(`${SITE_ORIGIN}/cars/${brandSlugValue}/${cluster.slug}/${city.slug}`)
+                    const cityPath = `${modelPath}/${city.slug}`
+                    addLink(cityPath)
+                    addAutoTypeLinks(cityPath, city)
                 }
             }
         }
     } finally {
         await db.close()
     }
+}
+
+// /used и /new индексируются, только если срез не совпадает с родительской страницей:
+// пустой или совпадающий срез SSR канонизирует на родителя и закрывает от индекса
+function addAutoTypeLinks(parentPath, stats) {
+    if (!stats) return
+    const count = Number(stats.count) || 0
+    const usedCount = Number(stats.usedCount) || 0
+    const newCount = Number(stats.newCount) || 0
+    if (usedCount > 0 && usedCount < count) addLink(`${parentPath}/used`)
+    if (newCount > 0 && newCount < count) addLink(`${parentPath}/new`)
 }
 
 // фильтровая матрица: /cars/<city>[/<body>][/<price>], /cars/<body>[/<price>], /cars/<city>/<gearbox>.

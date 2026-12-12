@@ -1229,6 +1229,9 @@ router.use(async (req, res, next) => {
     if (segments[0] === 'cars') {
         if (segments.length >= 2) candidates.push(1)                 // /cars/<город>[/…]
         if (segments.length >= 3) candidates.push(segments.length - 1) // /cars/<бренд>/<модель>/<город>
+        // тип авто стоит последним сегментом: /cars/<бренд>/<модель>/<город>/used
+        const last = segments[segments.length - 1]
+        if (segments.length >= 4 && (last === 'used' || last === 'new')) candidates.push(segments.length - 2)
     } else if (segments.length === 1) {
         candidates.push(0)                                            // /<город>
     }
@@ -1264,12 +1267,24 @@ router.get('/', indexPage);                                 // Главная с
 
 router.get('/cars', carsList);                              // Страница витрины /cars
 router.get('/cars/:number(\\d+)', carsList);                // Страница витрины /cars
+// тип авто канонически живёт последним сегментом пути: /cars/used, /cars/kia/used, /cars/2/kia/rio/used
+// маршруты регистрируем раньше общих: иначе «used» попадёт в город/модель
+router.get('/cars/:number(\\d+)/:autoType(used|new)', carsList);
+router.get('/cars/:number(\\d+)/:brand([^/]+)/:autoType(used|new)', carsList);
+router.get('/cars/:number(\\d+)/:brand([^/]+)/:model([^/]+)/:autoType(used|new)', carsList);
+router.get('/cars/:number(\\d+)/:brand([^/]+)/:model([^/]+)/:city([a-z][a-z0-9-]*)/:autoType(used|new)', carsList);
 router.get('/cars/:number(\\d+)/:brand([^/]+)', carsList);  // /cars/<N>/<brand>
 router.get('/cars/:number(\\d+)/:brand([^/]+)/:model([^/]+)', carsList);  // /cars/<N>/<brand>/<model>
 router.get('/cars/:number(\\d+)/:brand([^/]+)/:model([^/]+)/:city([a-z][a-z0-9-]*)', carsList); // /cars/<N>/<brand>/<model>/<city>
 
 router.get('/reserve', legacyReserve);                      // Старое бронирование /reserve?vin=... → карточка или 410
 router.get('/cars/car.html', legacyCarPage);                // Старые ссылки /cars/car.html?id=... → 410
+
+// тип авто в пути: /cars/used, /cars/kia/used, /cars/kia/rio/used, /cars/kia/rio/kazan/used
+router.get('/cars/:autoType(used|new)', carsList);
+router.get('/cars/:brand([^/]+)/:autoType(used|new)', carsList);
+router.get('/cars/:brand([^/]+)/:model([^/]+)/:autoType(used|new)', carsList);
+router.get('/cars/:brand([^/]+)/:model([^/]+)/:city([a-z][a-z0-9-]*)/:autoType(used|new)', carsList);
 
 // фильтровые посадочные матрицы: /cars/kazan, /cars/kazan/crossover/do-2-mln, /cars/kazan/avtomat.
 // бренд важнее совпадения slug'ов: неподходящий путь carsLanding отдаёт следующему маршруту
@@ -1695,6 +1710,14 @@ async function carsList(req, res, next) {
     const rawCity = typeof req.params.city === 'string' ? req.params.city : ''
     const pagePrefix = `/cars${pageNumber > 0 ? '/' + pageNumber : ''}`
 
+    // тип авто канонически живёт в пути; старую ссылку ?autoType=... переводим на путь 301 ниже
+    const rawAutoType = typeof req.params.autoType === 'string' ? req.params.autoType : ''
+    let autoTypeValue = rawAutoType === 'new' || rawAutoType === 'used' ? rawAutoType : ''
+    const queryAutoType = q('autoType')
+    if (!autoTypeValue && (queryAutoType === 'new' || queryAutoType === 'used')) autoTypeValue = queryAutoType
+    // ранние редиректы (модель/город) должны сохранять тип авто — он теперь часть канона
+    const autoTypeSuffix = autoTypeValue ? '/' + autoTypeValue : ''
+
     // обратная канонизация матрицы: набор фильтров, совпавший с посадочной, живёт в ЧПУ
     if (pageNumber === 0 && !rawBrand && !rawModel && !rawCity) {
         const landingUrl = await matchLandingQuery(req.query).catch(() => null)
@@ -1726,9 +1749,9 @@ async function carsList(req, res, next) {
     if (rawModel) {
         cluster = findCluster(await getModelIndex(), rawModel)
         // такой модели у бренда нет — это не посадочная, возвращаем на бренд
-        if (!cluster) return redirectCars(res, req, `${pagePrefix}/${brandCanonical}`, ['brand', 'modelId', 'model'])
+        if (!cluster) return redirectCars(res, req, `${pagePrefix}/${brandCanonical}${autoTypeSuffix}`, ['brand', 'modelId', 'model'])
         // тонкая модель: отдельная посадочная только размывала бы индекс
-        if (cluster.count < MODEL_MIN_CARS) return redirectCars(res, req, `${pagePrefix}/${brandCanonical}`, ['brand', 'modelId', 'model'])
+        if (cluster.count < MODEL_MIN_CARS) return redirectCars(res, req, `${pagePrefix}/${brandCanonical}${autoTypeSuffix}`, ['brand', 'modelId', 'model'])
     } else if (brandDbName) {
         const queryModelId = q('modelId')
         let modelName = q('model')
@@ -1739,7 +1762,7 @@ async function carsList(req, res, next) {
         if (modelName) {
             const target = findCluster(await getModelIndex(), modelName)
             if (target && target.count >= MODEL_MIN_CARS) {
-                return redirectCars(res, req, `${pagePrefix}/${brandCanonical}/${target.slug}`, ['brand', 'modelId', 'model'])
+                return redirectCars(res, req, `${pagePrefix}/${brandCanonical}/${target.slug}${autoTypeSuffix}`, ['brand', 'modelId', 'model'])
             }
             // подпись в title — только если модель реально фильтрует список (по section id)
             if (target && queryModelId) queryModelLabel = target.display
@@ -1768,35 +1791,36 @@ async function carsList(req, res, next) {
         const city = cluster ? (await getCityIndex()).get(catalogSlug(rawCity)) : null
         // город неизвестен — возможно, это карточка авто со старым linkId
         if (!city) {
-            if (pageNumber > 0) return redirectCars(res, req, `${pagePrefix}/${brandCanonical}/${cluster.slug}`, ['brand', 'modelId', 'model', 'city'])
+            if (pageNumber > 0) return redirectCars(res, req, `${pagePrefix}/${brandCanonical}/${cluster.slug}${autoTypeSuffix}`, ['brand', 'modelId', 'model', 'city'])
             return next()
         }
         // в городе мало машин на отдельную посадочную — ведём на страницу модели
         if (city.count < CITY_MODEL_MIN_CARS) {
-            return redirectCars(res, req, `${pagePrefix}/${brandCanonical}/${cluster.slug}`, ['brand', 'modelId', 'model', 'city'])
+            return redirectCars(res, req, `${pagePrefix}/${brandCanonical}/${cluster.slug}${autoTypeSuffix}`, ['brand', 'modelId', 'model', 'city'])
         }
         citySlug = city.slug
         cityName = city.name
     } else if (queryCity && cluster) {
         const city = (await getCityIndex()).get(catalogSlug(queryCity))
         if (city && city.count >= CITY_MODEL_MIN_CARS) {
-            return redirectCars(res, req, `${pagePrefix}/${brandCanonical}/${cluster.slug}/${city.slug}`, ['brand', 'modelId', 'model', 'city'])
+            return redirectCars(res, req, `${pagePrefix}/${brandCanonical}/${cluster.slug}/${city.slug}${autoTypeSuffix}`, ['brand', 'modelId', 'model', 'city'])
         }
     }
 
     // один 301 на канон: /cars/0 → /cars, /cars/Kia → /cars/kia, /cars/kia/ → /cars/kia
     const modelSlugValue = cluster ? cluster.slug : ''
-    const firstPagePath = '/cars'
-        + (brandCanonical ? '/' + brandCanonical : '')
+    const pathTail = (brandCanonical ? '/' + brandCanonical : '')
         + (modelSlugValue ? '/' + modelSlugValue : '')
         + (citySlug ? '/' + citySlug : '')
-    const canonicalPath = pagePrefix
-        + (brandCanonical ? '/' + brandCanonical : '')
-        + (modelSlugValue ? '/' + modelSlugValue : '')
-        + (citySlug ? '/' + citySlug : '')
+    // страница без типа — родитель для canonical, когда срез типа совпадает с ней
+    const parentFirstPagePath = '/cars' + pathTail
+    const firstPagePath = parentFirstPagePath + (autoTypeValue ? '/' + autoTypeValue : '')
+    const canonicalPath = pagePrefix + pathTail + (autoTypeValue ? '/' + autoTypeValue : '')
     const dropKeys = ['brand']
     if (cluster) dropKeys.push('modelId', 'model')
     if (citySlug || queryCityRaw === 'Все') dropKeys.push('city')
+    // невалидный или дублирующий autoType из query тоже уходит при канонизации
+    if (queryAutoType) dropKeys.push('autoType')
     const duplicatePathQuery = dropKeys.some(key => req.query[key] !== undefined)
     if (req.path !== canonicalPath || duplicatePathQuery) return redirectCars(res, req, canonicalPath, dropKeys)
 
@@ -1822,6 +1846,9 @@ async function carsList(req, res, next) {
         if (req.query[key] !== undefined && req.query[key] !== '') filters[key] = req.query[key]
     }
     delete filters.brand
+    // тип авто берём из пути, query-значение здесь уже не используется
+    if (autoTypeValue) filters.autoType = autoTypeValue
+    else delete filters.autoType
     if (filters.city === 'Все') delete filters.city
     if (cluster) delete filters.modelId
     if (cityName) filters.city = cityName
@@ -1838,27 +1865,49 @@ async function carsList(req, res, next) {
         limit: 20
     })
 
+    // тип в пути, но срез совпадает с родителем (например, новых авто ещё нет):
+    // такой адрес не индексируем и канонизируем на страницу без типа
+    let autoTypeIdentical = false
+    if (autoTypeValue) {
+        const baseFilters = {...filters}
+        delete baseFilters.autoType
+        const baseList = await GetListService.getList({
+            ...baseFilters,
+            ...(cluster ? {models: cluster.models} : {}),
+            brand: brandFilter,
+            offset: 0,
+            limit: 1
+        })
+        autoTypeIdentical = (baseList.totalCount || 0) === (carList.totalCount || 0)
+    }
+
     const carsView = buildCarsView(carList.items)
     const isModelPage = Boolean(cluster)
     const isCityPage = Boolean(citySlug)
     // сортировка — не фильтр: дефолтный priceOrder не прячет блок марок
     const filterActive = Boolean(brandFilter || isModelPage
         || Object.keys(filters).some(key => key !== 'priceOrder'))
-    const autoType = filters.autoType === 'new' || filters.autoType === 'used' ? filters.autoType : ''
+    const autoType = autoTypeValue
     const carCondition = autoType === 'new' ? 'новые' : 'с пробегом'
 
-    let vitrinaName = autoType === 'new' ? 'Новые автомобили' : 'Автомобили'
+    let vitrinaName = autoType === 'new' ? 'Новые автомобили' : autoType === 'used' ? 'Автомобили с пробегом' : 'Автомобили'
     if (isModelPage) {
         vitrinaName = `${brandFilter} ${cluster.display} ${carCondition}${isCityPage ? ' ' + cityIn(cityName) : ''}`
     } else if (brandFilter) {
-        vitrinaName = (autoType === 'new' ? 'Новые автомобили ' : 'Автомобили ') + brandFilter
+        vitrinaName = (autoType === 'new' ? 'Новые автомобили ' : autoType === 'used' ? 'Автомобили с пробегом ' : 'Автомобили ') + brandFilter
     }
 
     const pagerTail = (brandCanonical ? `/${brandCanonical}` : '')
         + (modelSlugValue ? `/${modelSlugValue}` : '')
         + (citySlug ? `/${citySlug}` : '')
+        + (autoTypeValue ? `/${autoTypeValue}` : '')
     let page = ''
     const ssr_page_total = Math.ceil(carList.totalCount / 20)
+    // пустой срез типа авто (например, у бренда нет новых машин) — тонкая страница:
+    // отдаём вес странице без типа
+    if (autoTypeValue && !carList.items.length && pageNumber === 0) {
+        return redirectCars(res, req, parentFirstPagePath, [...dropKeys, 'autoType'])
+    }
     // старая постраничная нумерация за пределами выборки (/cars/105, /cars/214774):
     // пустая 200-страница копила бы мусор в индексе — отдаём 410
     if (pageNumber > 0 && pageNumber >= ssr_page_total) return sendGone(res)
@@ -1907,39 +1956,44 @@ async function carsList(req, res, next) {
 
     // перелинковка: бренд → модели, модель → города и другие модели бренда
     const baseBrandUrl = brandCanonical ? `/cars/${brandCanonical}` : '/cars'
+    // на странице типа ведём по модели/городу внутрь того же среза и показываем его количество
+    const linkCount = (item) => autoTypeValue
+        ? Number(item[autoType === 'new' ? 'newCount' : 'usedCount']) || 0
+        : item.count
+    const linkFits = (item) => !autoTypeValue || linkCount(item) > 0
     let modelLinks = []
     let cityLinks = []
     if (brandCanonical && !isModelPage) {
         modelLinks = [...(await getModelIndex()).clusters.values()]
-            .filter(item => item.count >= MODEL_MIN_CARS)
-            .sort((a, b) => b.count - a.count)
+            .filter(item => item.count >= MODEL_MIN_CARS && linkFits(item))
+            .sort((a, b) => linkCount(b) - linkCount(a))
             .slice(0, 30)
             .map(item => ({
-                href: `${baseBrandUrl}/${item.slug}`,
+                href: `${baseBrandUrl}/${item.slug}${autoTypeSuffix}`,
                 label: item.display,
                 name: `${brandFilter} ${item.display}`,
-                count: item.count
+                count: linkCount(item)
             }))
     } else if (isModelPage) {
         modelLinks = [...(await getModelIndex()).clusters.values()]
-            .filter(item => item.count >= MODEL_MIN_CARS && item.slug !== cluster.slug)
-            .sort((a, b) => b.count - a.count)
+            .filter(item => item.count >= MODEL_MIN_CARS && item.slug !== cluster.slug && linkFits(item))
+            .sort((a, b) => linkCount(b) - linkCount(a))
             .slice(0, 12)
             .map(item => ({
-                href: `${baseBrandUrl}/${item.slug}`,
+                href: `${baseBrandUrl}/${item.slug}${autoTypeSuffix}`,
                 label: item.display,
                 name: `${brandFilter} ${item.display}`,
-                count: item.count
+                count: linkCount(item)
             }))
         cityLinks = [...(await getCityIndex()).values()]
-            .filter(item => item.count >= CITY_MODEL_MIN_CARS && item.slug !== citySlug)
-            .sort((a, b) => b.count - a.count)
+            .filter(item => item.count >= CITY_MODEL_MIN_CARS && item.slug !== citySlug && linkFits(item))
+            .sort((a, b) => linkCount(b) - linkCount(a))
             .slice(0, 16)
             .map(item => ({
-                href: `${baseBrandUrl}/${cluster.slug}/${item.slug}`,
+                href: `${baseBrandUrl}/${cluster.slug}/${item.slug}${autoTypeSuffix}`,
                 label: item.name,
                 name: item.name,
-                count: item.count
+                count: linkCount(item)
             }))
     }
 
@@ -1953,7 +2007,8 @@ async function carsList(req, res, next) {
     // страницы 2+ — продолжение серии: canonical ведём на первую страницу и не индексируем их сами,
     // но оставляем follow, чтобы краулер доходил до карточек
     const isPaged = pageNumber > 0
-    const canonicalUrl = `${SITE_ORIGIN}${isPaged ? firstPagePath : canonicalPath}`
+    // срез типа, совпавший с родителем, канонизируем на родителя: сам он не индексируется
+    const canonicalUrl = `${SITE_ORIGIN}${autoTypeIdentical ? parentFirstPagePath : (isPaged ? firstPagePath : canonicalPath)}`
     // фильтровые адреса не индексируем, но ссылки внутри оставляем проходимыми
     const pathQueryKeys = new Set(['brand'])
     if (cluster) {
@@ -1962,7 +2017,7 @@ async function carsList(req, res, next) {
     }
     if (citySlug) pathQueryKeys.add('city')
     const filterQuery = CARS_FILTER_KEYS.some(key => !pathQueryKeys.has(key) && req.query[key] !== undefined && req.query[key] !== '')
-    const robots = filterQuery || isPaged ? 'noindex, follow' : 'index, follow'
+    const robots = filterQuery || isPaged || autoTypeIdentical ? 'noindex, follow' : 'index, follow'
 
     const ssr_brandSearch = brandDbName
     const carsSSRJson = JSON.stringify({
@@ -1990,7 +2045,7 @@ async function carsList(req, res, next) {
     }
     if (isModelPage) {
         breadcrumbItems.push({
-            name: `${cluster.display} с пробегом`,
+            name: `${cluster.display} ${carCondition}`,
             url: `${SCHEMA_SITE}/cars/${brandCanonical}/${modelSlugValue}`
         })
     }
@@ -2037,7 +2092,7 @@ async function carsList(req, res, next) {
         landingJson: 'null',
         ssr_page: pageNumber, ssr_page_total, ssr_brandSearch, ssr_brandSlug: brandCanonical,
         ssr_modelSlug: modelSlugValue, ssr_modelName: cluster ? cluster.display : '',
-        ssr_citySlug: citySlug, ssr_cityName: cityName,
+        ssr_citySlug: citySlug, ssr_cityName: cityName, ssr_autoType: autoTypeValue,
         ssr_cityFilterName: cityName || (cityQuery ? cityQuery.name : ''),
         ssrModelsJson: JSON.stringify(cluster ? cluster.models : []).replaceAll('<', '\\u003c'),
         title, description, canonicalUrl, robots
@@ -2262,6 +2317,7 @@ async function renderCarsLanding(res, req, landing) {
         ssr_page: pageNumber, ssr_page_total, ssr_brandSearch: '', ssr_brandSlug: '',
         ssr_modelSlug: '', ssr_modelName: '',
         ssr_citySlug: landing.city ? landing.city.slug : '', ssr_cityName: cityName,
+        ssr_autoType: autoType,
         ssr_cityFilterName: cityName,
         ssrModelsJson: '[]',
         title, description, canonicalUrl, robots

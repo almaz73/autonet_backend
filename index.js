@@ -248,10 +248,11 @@ app.use('/api', router_geo) // город посетителя по IP для а
 app.use('/api', router)
 app.use('/api', router_buyout); // интеграция с внутренним сайтом/ отправка на оценку
 
-app.use((req, res, next) => {
+app.use(async (req, res, next) => {
     // console.log('req = ', req.url) // вот тут динамические страницы
     if (req.url.includes('/promo/') && !req.url.includes('/st/')) return generationPagesForPromo(res, req.url)      // отдаем промоакции
-    if (!req.url.includes('/pub_auto/')) Controllers.redirectBrand(req.url, res)                                    // открываем страницу cars или бренды
+    // открываем страницу cars или бренды; ответ уже отправлен — не доходим до 404
+    if (!req.url.includes('/pub_auto/') && await Controllers.redirectBrand(req.url, res)) return
 
     // неизвестные адреса: страница 404 с кодом 404
     return res.status(404).render('404', {confirm: ''})
