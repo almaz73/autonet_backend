@@ -16,7 +16,7 @@ import {transporterYandex, yandexFrom} from '../post/nodemailerYandex.js'
 const TO = 'almaz73@gmail.com'
 const SUBJECT = 'Времена обновления XML'
 const DEFAULT_HOURS = 9
-const DEFAULT_INTERVAL_MIN = 10
+const DEFAULT_INTERVAL_MIN = 20
 
 // Время фидов приводим к Москве: Last-Modified приходит в UTC
 const TZ = 'Europe/Moscow'
