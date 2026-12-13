@@ -1958,6 +1958,7 @@ async function cityPage(req, res, next) {
                 totalCount: total,
                 name: h1,
                 path: canonicalPath,
+                stats: {totalCount: total, lowPrice: priceFrom, highPrice: priceTo},
             })
             : ''
         const dealerSchemas = dealerViews.slice(0, 3).map(buildDealerSchema)
@@ -2397,6 +2398,11 @@ async function carsList(req, res, next) {
         totalCount: carList.totalCount
     }).replaceAll('<', '\\u003c')
 
+    const schemaStats = await GetListService.getListStats({
+        ...filters,
+        ...(cluster ? {models: cluster.models} : {}),
+        brand: brandFilter,
+    }).catch(() => null)
     const carsSchemaJson = buildCarsSchema(carList.items, {
         totalCount: carList.totalCount,
         brand: brandCanonical,
@@ -2405,7 +2411,8 @@ async function carsList(req, res, next) {
         page: pageNumber,
         brandName: brandFilter,
         modelName: cluster ? cluster.display : '',
-        cityName
+        cityName,
+        stats: schemaStats,
     })
 
     const breadcrumbItems = [
@@ -2626,12 +2633,14 @@ async function renderCarsLanding(res, req, landing) {
     const linkData = await getLandingLinkData().catch(() => null)
     const landingLinkBlocks = linkData ? buildLandingLinkBlocks(landing, linkData) : []
 
+    const schemaStats = await GetListService.getListStats({...filters}).catch(() => null)
     const carsSchemaJson = buildCarsSchema(carList.items, {
         totalCount: carList.totalCount,
         page: pageNumber,
         cityName,
         path,
-        name: vitrinaName
+        name: vitrinaName,
+        stats: schemaStats,
     })
 
     const carsSSRJson = JSON.stringify({
@@ -2928,6 +2937,7 @@ async function carsCityBrand(req, res, next) {
             url: `${SCHEMA_SITE}${autoTypeIdentical ? parentFirstPagePath : firstPagePath}`
         }
     ])
+    const schemaStats = await GetListService.getListStats({...filters, brand: brandDbName}).catch(() => null)
     const carsSchemaJson = buildCarsSchema(carList.items, {
         totalCount: carList.totalCount,
         brand: brandCanonical,
@@ -2936,7 +2946,8 @@ async function carsCityBrand(req, res, next) {
         brandName: brandDbName,
         cityName: city.name,
         name: vitrinaName,
-        exactPath: canonicalPath
+        exactPath: canonicalPath,
+        stats: schemaStats,
     })
     const carsSSRJson = JSON.stringify({
         items: carList.items,
@@ -3036,7 +3047,7 @@ function pickSchemaCars(items) {
     return picked.length ? picked : items.slice(0, SCHEMA_MAX_ITEMS)
 }
 
-function buildCarsSchema(items, {totalCount, brand, model, city, page, brandName, modelName, cityName, path, exactPath, name: nameOverride}) {
+function buildCarsSchema(items, {totalCount, brand, model, city, page, brandName, modelName, cityName, path, exactPath, name: nameOverride, stats}) {
     const cars = pickSchemaCars(items)
     const pageNumber = Number(page) || 0
     // numberOfItems — сколько авто подходит под выборку целиком, а не только в разметке;
@@ -3105,8 +3116,34 @@ function buildCarsSchema(items, {totalCount, brand, model, city, page, brandName
         }),
     }
 
+    // AggregateOffer по всей выборке (не по странице): Google показывает
+    // расширенный сниппет с диапазоном цен для страницы-листинга
+    const offerCount = Number(stats && stats.totalCount) || 0
+    const lowPrice = Number(stats && stats.lowPrice) || 0
+    const highPrice = Number(stats && stats.highPrice) || 0
+    const aggregateProduct = offerCount > 0 && lowPrice > 0
+        ? {
+            '@context': 'https://schema.org',
+            '@type': 'Product',
+            name,
+            ...(brandName || brand ? {brand: {'@type': 'Brand', name: brandName || brand}} : {}),
+            category: 'Автомобили',
+            ...(cars.length ? {image: absoluteCarImage(cars[0])} : {}),
+            url,
+            offers: {
+                '@type': 'AggregateOffer',
+                priceCurrency: 'RUB',
+                lowPrice,
+                highPrice: highPrice >= lowPrice ? highPrice : lowPrice,
+                offerCount,
+                availability: 'https://schema.org/InStock',
+                seller: {'@type': 'Organization', name: 'Автосеть.РФ', url: SCHEMA_SITE},
+            },
+        }
+        : null
+
     // '<' экранируем, чтобы данные не могли закрыть тег script
-    return JSON.stringify(schema).replaceAll('<', '\\u003c')
+    return JSON.stringify(aggregateProduct ? [schema, aggregateProduct] : schema).replaceAll('<', '\\u003c')
 }
 
 // словари для schema.org: в базе значения на русском, разметка ждёт английские
@@ -3155,10 +3192,13 @@ function buildCarSchema(car, url) {
 
     const schema = {
         '@context': 'https://schema.org',
-        '@type': 'Car',
+        // Product даёт сниппет с ценой, Car сохраняет автомобильные свойства
+        '@type': ['Product', 'Car'],
         name: `${car.brand} ${car.model} ${car.yearReleased}`,
         brand: {'@type': 'Brand', name: car.brand},
         model: car.model,
+        ...(car.linkId ? {sku: String(car.linkId)} : {}),
+        productionDate: String(car.yearReleased),
         vehicleModelDate: String(car.yearReleased),
         modelDate: String(car.yearReleased),
         url,

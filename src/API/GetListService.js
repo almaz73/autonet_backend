@@ -136,6 +136,34 @@ class GetListService {
         }
     }
 
+    // диапазон цен и число предложений по тем же фильтрам, что у getList:
+    // нужно для AggregateOffer в разметке листинга
+    async getListStats(filter = {}) {
+        const db = global.db;
+        try {
+            const {whereConditions, params} = this.buildWhere(filter)
+
+            // language=SQLite
+            let query = `SELECT COUNT(*) as totalCount,
+                                MIN(CASE WHEN ac.price > 0 THEN ac.price END) as lowPrice,
+                                MAX(CASE WHEN ac.price > 0 THEN ac.price END) as highPrice
+                         FROM a_car ac`;
+            if (whereConditions.length > 0) {
+                query += ' WHERE ' + whereConditions.join(' AND ');
+            }
+
+            const row = await db.get(query, params);
+            return {
+                totalCount: Number(row.totalCount) || 0,
+                lowPrice: Number(row.lowPrice) || 0,
+                highPrice: Number(row.highPrice) || 0,
+            };
+        } catch (error) {
+            console.error('Error retrieving car list stats:', error.message);
+            throw error;
+        }
+    }
+
     async getList(filter) {
         const limit = filter.limit || 10; // Default limit
         const offset = filter.offset || 0; // Default offset

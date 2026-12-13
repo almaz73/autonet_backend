@@ -1,3 +1,38 @@
+<%
+    // Organization + WebPage на каждой странице; адрес и описание берём из локальных данных render'а
+    const schemaOrigin = 'https://xn--80aej9aped4f.xn--p1ai'
+    const schemaPageUrl = locals.canonicalUrl || locals.canonical || ''
+    const schemaPageName = String(locals.title || locals.h1 || 'Автосеть.РФ')
+    const schemaPageDescription = locals.description ? String(locals.description) : ''
+    const siteSchemas = [
+        {
+            '@context': 'https://schema.org',
+            '@type': 'Organization',
+            '@id': schemaOrigin + '/#organization',
+            name: 'Автосеть.РФ',
+            url: schemaOrigin + '/',
+            logo: schemaOrigin + '/st/logo_21.svg',
+            contactPoint: {
+                '@type': 'ContactPoint',
+                telephone: '+7-800-500-11-56',
+                contactType: 'customer service',
+                areaServed: 'RU',
+                availableLanguage: 'Russian',
+            },
+        },
+        {
+            '@context': 'https://schema.org',
+            '@type': 'WebPage',
+            ...(schemaPageUrl ? {'@id': schemaPageUrl + '#webpage', url: schemaPageUrl} : {}),
+            name: schemaPageName,
+            ...(schemaPageDescription ? {description: schemaPageDescription} : {}),
+            inLanguage: 'ru-RU',
+            isPartOf: {'@type': 'WebSite', name: 'Автосеть.РФ', url: schemaOrigin + '/'},
+        },
+    ]
+%>
+<script type="application/ld+json"><%- JSON.stringify(siteSchemas).replaceAll('<', '\\u003c') %></script>
+
 <div class='header'>
     <div class='header__container'>
         <div class='header__logo'>
