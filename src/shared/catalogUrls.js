@@ -147,8 +147,10 @@ export function clusterCityCounts(rows, cluster) {
         if (!names.has(String(row.model || '').toUpperCase())) continue
         const slug = catalogSlug(row.city)
         if (!slug) continue
-        const city = cities.get(slug) || {slug, name: row.city, count: 0}
+        const city = cities.get(slug) || {slug, name: row.city, count: 0, newCount: 0, usedCount: 0}
         city.count += Number(row.count) || 0
+        city.newCount += Number(row.newCount) || 0
+        city.usedCount += Number(row.usedCount) || 0
         cities.set(slug, city)
     }
     return cities

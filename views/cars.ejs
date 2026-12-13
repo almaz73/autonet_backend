@@ -146,7 +146,7 @@
         <div class='vitrina_links'>
             <% if (modelLinks.length) { %>
             <div class='vitrina_links__block'>
-                <h2><%= brandName %> — модели в наличии по всей России</h2>
+                <h2><%= typeof modelLinksTitle !== 'undefined' && modelLinksTitle ? modelLinksTitle : brandName + ' — модели в наличии по всей России' %></h2>
                 <div class='vitrina_links__list'>
                     <% modelLinks.forEach(function(link) { %>
                     <a href='<%= link.href %>'><%= link.label %> <span class='total'><%= link.count %></span></a>
@@ -156,7 +156,7 @@
             <% } %>
             <% if (cityLinks.length) { %>
             <div class='vitrina_links__block'>
-                <h2><%= brandName %> <%= modelName %> по городам</h2>
+                <h2><%= typeof cityLinksTitle !== 'undefined' && cityLinksTitle ? cityLinksTitle : brandName + ' ' + modelName + ' по городам' %></h2>
                 <div class='vitrina_links__list'>
                     <% cityLinks.forEach(function(link) { %>
                     <a href='<%= link.href %>'><%= link.label %> <span class='total'><%= link.count %></span></a>

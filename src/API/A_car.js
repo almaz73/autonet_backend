@@ -440,6 +440,25 @@ class CityListService {
         }
     }
 
+    // города, где есть марка — для городского среза «марка в городе» и перелинковки
+    async getBrandCityCounts(brand) {
+        const db = global.db
+        try {
+            // language=SQLite
+            return await db.all(`
+                SELECT prop_city as city, COUNT(*) as count,
+                       SUM(CASE WHEN COALESCE(old, 1) = 0 THEN 1 ELSE 0 END) as newCount,
+                       SUM(CASE WHEN COALESCE(old, 1) = 1 THEN 1 ELSE 0 END) as usedCount
+                FROM a_car
+                WHERE UPPER(prop_brand) = UPPER(?)
+                  AND prop_city IS NOT NULL AND prop_city != ''
+                GROUP BY prop_city`, [brand])
+        } catch (error) {
+            console.error('Error retrieving brand city counts:', error.message);
+            throw error
+        }
+    }
+
     // витрина города: все авто этого города, новые записи первыми
     async getCityCars(city, limit = 20, offset = 0) {
         const db = global.db

@@ -175,6 +175,24 @@
         <p><%= seoText2 %></p>
     </div>
 
+    <% if (landingLinkBlocks.length) { %>
+    <div class='container city-page__links'>
+        <h2>Выбрать автомобиль <%= prepositional %></h2>
+        <div class='vitrina_links'>
+            <% landingLinkBlocks.forEach(function(block) { %>
+            <div class='vitrina_links__block'>
+                <h3><%= block.title %></h3>
+                <div class='vitrina_links__list'>
+                    <% block.links.forEach(function(link) { %>
+                    <a href='<%= link.href %>'><%= link.label %> <span class='total'><%= link.count %></span></a>
+                    <% }); %>
+                </div>
+            </div>
+            <% }); %>
+        </div>
+    </div>
+    <% } %>
+
     <% if (otherCities.length) { %>
     <div class='container city-page__links'>
         <h2>Автосалоны Автосеть.РФ в других городах</h2>

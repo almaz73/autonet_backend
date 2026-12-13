@@ -208,6 +208,25 @@ async function addCatalogPages() {
             const brandPath = `${SITE_ORIGIN}/cars/${brandSlugValue}`
             addAutoTypeLinks(brandPath, brandCounts.get(String(brand.name).toUpperCase()))
 
+            // городской срез марки: канон — город впереди, как в SSR
+            const brandCityRows = await db.all(`
+                SELECT prop_city as city, ${autoTypeSums}
+                FROM a_car
+                WHERE UPPER(prop_brand) = UPPER(?)
+                  AND prop_city IS NOT NULL
+                  AND prop_city != ''
+                GROUP BY prop_city
+            `, [brand.name])
+            for (const row of brandCityRows) {
+                const cityName = String(row.city || '').trim()
+                if (!cityName || cityName === 'Россия' || cityName === 'Все') continue
+                const citySlugValue = catalogSlug(cityName)
+                if (!citySlugValue || Number(row.count) < LANDING_MIN_CARS) continue
+                const cityBrandPath = `${SITE_ORIGIN}/cars/${citySlugValue}/${brandSlugValue}`
+                addLink(cityBrandPath)
+                addAutoTypeLinks(cityBrandPath, row)
+            }
+
             const modelRows = await db.all(`
                 SELECT prop_model as model, ${autoTypeSums}
                 FROM a_car
