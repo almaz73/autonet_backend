@@ -40,12 +40,17 @@
 
 <main>
     <div class='page_padding_20'>
+        <%
+            // крошки ведут в срез самой карточки: тип из пути важнее запомненного «все/новые/с пробегом»
+            const crumbIsNew = Number(carData.old) === 0
+            const crumbTypeSuffix = crumbIsNew ? '/new' : '/used'
+        %>
         <div class='bread_cranbs'>
             <a href='/'>Главная</a> /
-            <a href='/cars'>Автомобили</a> /
-            <a id='auto-brand-link' href='/cars<% if (brandSlugValue){ %>/<%- brandSlugValue %><% } %>'>Автомобили <%- carData.brand %> с пробегом</a>
+            <a href='/cars<%- crumbTypeSuffix %>'>Автомобили</a> /
+            <a id='auto-brand-link' href='/cars<% if (brandSlugValue){ %>/<%- brandSlugValue %><% } %><%- crumbTypeSuffix %>'><%- crumbIsNew ? 'Новые автомобили ' + carData.brand : 'Автомобили ' + carData.brand + ' с пробегом' %></a>
             <% if (modelSlugValue) { %>/
-            <a id='auto-model-link' href='/cars/<%- brandSlugValue %>/<%- modelSlugValue %>'><%- carData.brand %> <%- carData.model %></a><% } %>
+            <a id='auto-model-link' href='/cars/<%- brandSlugValue %>/<%- modelSlugValue %><%- crumbTypeSuffix %>'><%- carData.brand %> <%- carData.model %></a><% } %>
             / <span class='auto-name'><%- carName %></span>
         </div>
     </div>

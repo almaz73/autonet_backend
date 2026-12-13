@@ -2661,20 +2661,22 @@ async function carAlone(req, res) {
         const keywords = carData.configuration;
         const carSchemaJson = buildCarSchema(carData, SCHEMA_SITE + canonicalPath)
 
+        // тип карточки в крошках: клик по крошке открывает каталог в том же срезе
+        const crumbTypeSuffix = isNew ? '/new' : '/used'
         // модель в крошках ссылается на посадочную только если она существует, иначе остаётся названием
         let modelCrumbUrl = ''
         if (brandSlugValue && modelSlugValue) {
             const modelIndex = buildModelClusters(await A_car.getModelCounts(carData.brand))
             const cluster = findCluster(modelIndex, carData.model)
             if (cluster && cluster.count >= MODEL_MIN_CARS) {
-                modelCrumbUrl = `${SCHEMA_SITE}/cars/${brandSlugValue}/${cluster.slug}`
+                modelCrumbUrl = `${SCHEMA_SITE}/cars/${brandSlugValue}/${cluster.slug}${crumbTypeSuffix}`
             }
         }
         const breadcrumbSchemaJson = buildBreadcrumbSchema([
             {name: 'Главная', url: `${SCHEMA_SITE}/`},
-            {name: 'Автомобили', url: `${SCHEMA_SITE}/cars`},
+            {name: 'Автомобили', url: `${SCHEMA_SITE}/cars${crumbTypeSuffix}`},
             ...(brandSlugValue
-                ? [{name: carData.brand, url: `${SCHEMA_SITE}/cars/${brandSlugValue}`}]
+                ? [{name: carData.brand, url: `${SCHEMA_SITE}/cars/${brandSlugValue}${crumbTypeSuffix}`}]
                 : []),
             ...(carData.model
                 ? [{name: `${carData.brand} ${carData.model}`, ...(modelCrumbUrl ? {url: modelCrumbUrl} : {})}]
