@@ -71,6 +71,10 @@ const news = sequelize.define('news', {
     date: { type: DataTypes.DATEONLY, allowNull: false },
     url: { type: DataTypes.TEXT, allowNull: false },
     image: { type: DataTypes.TEXT },
+    // пустой раздел — обычная новость; obzory|sravneniya|gaidy — статья блога
+    section: { type: DataTypes.TEXT },
+    brand: { type: DataTypes.TEXT },
+    model: { type: DataTypes.TEXT },
     active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
 }, {
     tableName: 'news',
@@ -256,6 +260,58 @@ const dbReady = sequelize.sync() // This will create tables if they don't exist
         if (!newsColumnsAfterRename.some((column) => column.name === 'description')) {
             await sequelize.query('ALTER TABLE news ADD COLUMN description TEXT');
             console.log('Добавлена колонка news.description (Meta Description)');
+        }
+        // блог: обзоры/сравнения/гайды живут в той же таблице, что и новости,
+        // пустой section — новость; brand/model связывают статью с каталогом
+        const [newsColumnsFinal] = await sequelize.query('PRAGMA table_info(news)');
+        const newsColumnNames = new Set(newsColumnsFinal.map((column) => column.name));
+        for (const [column, type] of [['section', 'TEXT'], ['brand', 'TEXT'], ['model', 'TEXT']]) {
+            if (newsColumnNames.has(column)) continue;
+            await sequelize.query(`ALTER TABLE news ADD COLUMN ${column} ${type}`);
+            console.log(`Добавлена колонка news.${column}`);
+        }
+
+        // легаси-таблица news создана без PRIMARY KEY: SQLite не заполняет id при INSERT,
+        // новые статьи (в том числе из админки) получают id = NULL, и AdminJS падает на record.id.toString()
+        const [newsIdColumns] = await sequelize.query('PRAGMA table_info(news)');
+        const newsIdColumn = newsIdColumns.find((column) => column.name === 'id');
+        if (newsIdColumn && !newsIdColumn.pk) {
+            const [legacyRows] = await sequelize.query('SELECT * FROM news ORDER BY rowid');
+            let maxId = legacyRows.reduce((max, row) => Math.max(max, Number(row.id) || 0), 0)
+            const rowsWithIds = legacyRows.map((row) => ({
+                ...row,
+                id: row.id === null ? ++maxId : row.id,
+            }))
+            const columns = ['id', 'name', 'announce', 'date', 'url', 'image', 'active',
+                'created_at', 'updated_at', 'content', 'title', 'description', 'section', 'brand', 'model']
+            await sequelize.transaction(async (transaction) => {
+                await sequelize.query(`CREATE TABLE news_rebuilt (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT,
+                    announce TEXT,
+                    date date,
+                    url TEXT,
+                    image TEXT,
+                    active tinyint,
+                    created_at datetime,
+                    updated_at datetime,
+                    content TEXT,
+                    title TEXT,
+                    description TEXT,
+                    section TEXT,
+                    brand TEXT,
+                    model TEXT
+                )`, {transaction})
+                for (const row of rowsWithIds) {
+                    await sequelize.query(
+                        `INSERT INTO news_rebuilt (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
+                        {replacements: columns.map((column) => row[column] ?? null), transaction},
+                    )
+                }
+                await sequelize.query('DROP TABLE news', {transaction})
+                await sequelize.query('ALTER TABLE news_rebuilt RENAME TO news', {transaction})
+            })
+            console.log(`Таблица news пересобрана с PRIMARY KEY, id восстановлены для ${rowsWithIds.length} записей`)
         }
 
         const [dealerColumns] = await sequelize.query('PRAGMA table_info(dealers)');

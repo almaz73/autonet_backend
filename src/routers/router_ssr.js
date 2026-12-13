@@ -847,7 +847,9 @@ async function newsList(req, res) {
             return res.redirect(301, pageHref(requestedPage))
         }
 
-        const total = await news.count({where: {active: true}})
+        // блог живёт в той же таблице, но у него заполнен section
+        const newsWhere = {active: true, [Op.or]: [{section: null}, {section: ''}]}
+        const total = await news.count({where: newsWhere})
         const totalPages = Math.max(1, Math.ceil(total / NEWS_PAGE_SIZE))
 
         // страницы за пределами выдачи уводим на последнюю, чтобы не плодить дубли
@@ -856,7 +858,7 @@ async function newsList(req, res) {
         }
 
         const rows = await news.findAll({
-            where: {active: true},
+            where: newsWhere,
             attributes: ['id', 'name', 'announce', 'url', 'image', 'date'],
             order: [['date', 'DESC'], ['id', 'DESC']],
             offset: (requestedPage - 1) * NEWS_PAGE_SIZE,
@@ -947,6 +949,28 @@ async function newsPage(req, res) {
             ? row.content
             : `<h1>${escapeHtml(row.name)}</h1>\n${row.content || ''}`
 
+        const canonical = `${SITE_ORIGIN}${row.url}`
+        const ogImage = newsImageAbsolute(row.image)
+        const published = row.date || (row.created_at ? String(row.created_at).slice(0, 10) : '')
+        const modified = row.updated_at ? String(row.updated_at).slice(0, 10) : published
+        const articleSchema = {
+            '@context': 'https://schema.org',
+            '@type': 'NewsArticle',
+            headline: row.name,
+            description: row.description || row.announce || '',
+            image: [ogImage],
+            datePublished: published,
+            dateModified: modified || published,
+            inLanguage: 'ru-RU',
+            author: {'@type': 'Organization', name: 'Автосеть.РФ', url: `${SITE_ORIGIN}/`},
+            publisher: {
+                '@type': 'Organization',
+                name: 'Автосеть.РФ',
+                logo: {'@type': 'ImageObject', url: `${SITE_ORIGIN}/st/logo_21.svg`},
+            },
+            mainEntityOfPage: {'@type': 'WebPage', '@id': canonical},
+        }
+
         res.render('news', {
             ...pageAssets(),
             name: row.name,
@@ -955,8 +979,14 @@ async function newsPage(req, res) {
             content,
             image: newsImageSrc(row.image),
             imageThumb: newsThumbSrc(row.image),
-            ogImage: newsImageAbsolute(row.image),
-            canonical: `${SITE_ORIGIN}${row.url}`,
+            ogImage,
+            canonical,
+            articleSchemaJson: JSON.stringify(articleSchema).replaceAll('<', '\\u003c'),
+            breadcrumbSchemaJson: buildBreadcrumbSchema([
+                {name: 'Главная', url: `${SITE_ORIGIN}/`},
+                {name: 'Новости', url: `${SITE_ORIGIN}/news/`},
+                {name: row.name, url: canonical},
+            ]),
         })
     } catch (error) {
         console.error('Error rendering news page:', error)
@@ -966,6 +996,274 @@ async function newsPage(req, res) {
 }
 
 /** КОНЕЦ динамические страницы статей **/
+
+/** Блог: обзоры, сравнения и гайды (та же таблица news, непустой section) **/
+
+const BLOG_SECTIONS = [
+    {
+        slug: 'obzory',
+        label: 'Обзоры',
+        h1: 'Обзоры автомобилей с пробегом',
+        title: 'Обзоры автомобилей с пробегом — Автосеть.РФ',
+        description: 'Обзоры популярных моделей автомобилей с пробегом: на что смотреть при выборе, слабые места и типичные проблемы.',
+    },
+    {
+        slug: 'sravneniya',
+        label: 'Сравнения',
+        h1: 'Сравнения автомобилей',
+        title: 'Сравнения автомобилей с пробегом — Автосеть.РФ',
+        description: 'Сравнения моделей автомобилей с пробегом: чем отличаются, что дешевле в обслуживании и что выбрать.',
+    },
+    {
+        slug: 'gaidy',
+        label: 'Гайды',
+        h1: 'Гайды по покупке автомобиля',
+        title: 'Гайды по покупке автомобиля с пробегом — Автосеть.РФ',
+        description: 'Пошаговые гайды: автокредит, проверка ПТС и юридической чистоты, осмотр автомобиля с пробегом перед покупкой.',
+    },
+]
+const BLOG_SECTION_SLUGS = BLOG_SECTIONS.map((section) => section.slug)
+const BLOG_SECTION_BY_SLUG = new Map(BLOG_SECTIONS.map((section) => [section.slug, section]))
+const BLOG_PAGE_SIZE = 12
+const BLOG_TITLE = 'Блог Автосеть.РФ — обзоры, сравнения и гайды по покупке авто'
+const BLOG_DESCRIPTION = 'Блог Автосеть.РФ: обзоры моделей с пробегом, сравнения автомобилей и практические гайды — кредит, проверка ПТС, осмотр авто перед покупкой.'
+
+// канонический адрес статьи блога — всегда со слешем на конце
+const blogUrlPath = (value) => '/' + String(value || '').replace(/^\/+|\/+$/g, '') + '/'
+const blogPageHref = (sectionSlug, page) => {
+    const base = sectionSlug ? `/blog/${sectionSlug}/` : '/blog/'
+    return page > 1 ? `${base}?PAGEN_2=${page}` : base
+}
+
+// группированный COUNT через Sequelize отдаёт 0, поэтому считаем разделы по одному
+async function blogSectionCounts() {
+    const values = await Promise.all(BLOG_SECTION_SLUGS.map((slug) =>
+        news.count({where: {active: true, section: slug}}).catch(() => 0),
+    ))
+    const counts = new Map(BLOG_SECTION_SLUGS.map((slug, index) => [slug, values[index]]))
+    const total = values.reduce((sum, count) => sum + count, 0)
+    return {counts, total}
+}
+
+function blogListSchema(rows, section) {
+    const crumbs = [{name: 'Главная', url: `${SITE_ORIGIN}/`}, {name: 'Блог', url: `${SITE_ORIGIN}/blog/`}]
+    if (section) crumbs.push({name: section.label, url: `${SITE_ORIGIN}/blog/${section.slug}/`})
+    const list = {
+        '@context': 'https://schema.org',
+        '@type': 'ItemList',
+        itemListElement: rows.map((row, index) => ({
+            '@type': 'ListItem',
+            position: index + 1,
+            url: `${SITE_ORIGIN}${blogUrlPath(row.url)}`,
+            name: row.name,
+        })),
+    }
+    return {
+        breadcrumbSchemaJson: buildBreadcrumbSchema(crumbs),
+        itemListSchemaJson: JSON.stringify(list).replaceAll('<', '\\u003c'),
+    }
+}
+
+async function renderBlogList(req, res, section) {
+    const requestedPage = Math.max(1, parseInt(req.query.PAGEN_2, 10) || 1)
+    const sectionSlug = section ? section.slug : ''
+    // в списке допустим только номер страницы; всё остальное — дубль
+    const hasExtraParams = Object.keys(req.query).some((key) => key !== 'PAGEN_2')
+    if (!req.path.endsWith('/') || hasExtraParams) {
+        return res.redirect(301, blogPageHref(sectionSlug, requestedPage))
+    }
+
+    const where = {active: true, section: {[Op.in]: section ? [section.slug] : BLOG_SECTION_SLUGS}}
+    const {counts, total: blogTotal} = await blogSectionCounts()
+    const total = section ? (counts.get(section.slug) || 0) : blogTotal
+    const totalPages = Math.max(1, Math.ceil(total / BLOG_PAGE_SIZE))
+    if (requestedPage > totalPages) {
+        return res.redirect(301, blogPageHref(sectionSlug, totalPages))
+    }
+
+    const rows = await news.findAll({
+        where,
+        attributes: ['id', 'name', 'announce', 'url', 'image', 'date', 'section'],
+        order: [['date', 'DESC'], ['id', 'DESC']],
+        offset: (requestedPage - 1) * BLOG_PAGE_SIZE,
+        limit: BLOG_PAGE_SIZE,
+        raw: true,
+    })
+    const items = rows.map((row) => ({
+        ...row,
+        url: blogUrlPath(row.url),
+        image: newsThumbSrc(row.image),
+        dateText: formatNewsDate(row.date),
+        sectionLabel: BLOG_SECTION_BY_SLUG.get(row.section)?.label || 'Блог',
+    }))
+
+    const tabs = [
+        {label: 'Все', href: '/blog/', count: blogTotal, active: !section},
+        ...BLOG_SECTIONS.map((item) => ({
+            label: item.label,
+            href: `/blog/${item.slug}/`,
+            count: counts.get(item.slug) || 0,
+            active: section?.slug === item.slug,
+        })),
+    ]
+
+    const pageSuffix = requestedPage > 1 ? ` — страница ${requestedPage}` : ''
+    const title = (section ? section.title : BLOG_TITLE) + pageSuffix
+    const description = section ? section.description : BLOG_DESCRIPTION
+    const canonical = `${SITE_ORIGIN}${blogPageHref(sectionSlug, requestedPage)}`
+    const {breadcrumbSchemaJson, itemListSchemaJson} = blogListSchema(items, section)
+
+    res.render('blog-list', {
+        ...pageAssets(),
+        items,
+        tabs,
+        section: section || null,
+        h1: section ? section.h1 : 'Блог Автосеть.РФ',
+        currentPage: requestedPage,
+        totalPages,
+        pagerLinks: Array.from({length: totalPages}, (_, index) => ({
+            page: index + 1,
+            href: blogPageHref(sectionSlug, index + 1),
+            active: index + 1 === requestedPage,
+        })),
+        nextHref: requestedPage < totalPages ? blogPageHref(sectionSlug, requestedPage + 1) : null,
+        canonical,
+        title,
+        description,
+        // пустой раздел не отдаём в индекс, пока в нём нет статей
+        robots: total > 0 ? 'index, follow' : 'noindex, follow',
+        ogImage: `${SITE_ORIGIN}/st/auto.webp`,
+        breadcrumbSchemaJson,
+        itemListSchemaJson: items.length ? itemListSchemaJson : '',
+    })
+    return res
+}
+
+async function blogList(req, res) {
+    try {
+        return await renderBlogList(req, res, null)
+    } catch (error) {
+        console.error('Error rendering blog list:', error)
+        return res.status(500).send('Internal Server Error')
+    }
+}
+
+async function blogSection(req, res, next) {
+    const section = BLOG_SECTION_BY_SLUG.get(req.params.section)
+    if (!section) return next()
+    try {
+        return await renderBlogList(req, res, section)
+    } catch (error) {
+        console.error('Error rendering blog section:', error)
+        return res.status(500).send('Internal Server Error')
+    }
+}
+
+async function blogPage(req, res, next) {
+    try {
+        const slug = decodePath(req.params.slug || '')
+        const row = await news.findOne({
+            where: {
+                active: true,
+                section: {[Op.in]: BLOG_SECTION_SLUGS},
+                url: {[Op.in]: [`/blog/${slug}`, `/blog/${slug}/`]},
+            },
+            raw: true,
+        })
+        if (!row) return res.status(404).render('404', {confirm: ''})
+
+        const section = BLOG_SECTION_BY_SLUG.get(row.section)
+        if (!section) return next()
+
+        // канонический адрес — из базы, со слешем; query-параметры отбрасываем
+        const canonicalPath = blogUrlPath(row.url)
+        if (req.path !== canonicalPath || Object.keys(req.query).length) {
+            return res.redirect(301, canonicalPath)
+        }
+
+        const hasH1 = /^\s*<h1[\s>]/i.test(String(row.content || ''))
+        const content = hasH1
+            ? row.content
+            : `<h1>${escapeHtml(row.name)}</h1>\n${row.content || ''}`
+
+        // автомобили по теме: марка/модель статьи связывают текст с карточками каталога
+        let relatedCars = []
+        if (row.brand && String(row.brand).trim()) {
+            const filters = {brand: String(row.brand).trim(), priceOrder: 'false'}
+            if (row.model && String(row.model).trim()) filters.model = String(row.model).trim()
+            let list = await GetListService.getList({...filters, limit: 4, offset: 0}).catch(() => null)
+            if (list && !list.items.length && filters.model) {
+                delete filters.model
+                list = await GetListService.getList({...filters, limit: 4, offset: 0}).catch(() => null)
+            }
+            relatedCars = buildCarsView(list?.items || [])
+        }
+
+        const catalogLinks = []
+        if (row.brand && String(row.brand).trim()) {
+            const brandCanonical = brandSlug(row.brand)
+            if (brandCanonical) {
+                catalogLinks.push({
+                    href: `/cars/${brandCanonical}`,
+                    label: `Все ${String(row.brand).trim()} в наличии`,
+                })
+            }
+        }
+        catalogLinks.push({href: '/cars', label: 'Все автомобили каталога'})
+
+        const published = row.date || (row.created_at ? String(row.created_at).slice(0, 10) : '')
+        const modified = row.updated_at ? String(row.updated_at).slice(0, 10) : published
+        const canonical = `${SITE_ORIGIN}${canonicalPath}`
+        const ogImage = newsImageAbsolute(row.image)
+        const articleSchema = {
+            '@context': 'https://schema.org',
+            '@type': 'BlogPosting',
+            headline: row.name,
+            description: row.description || row.announce || '',
+            image: [ogImage],
+            datePublished: published,
+            dateModified: modified || published,
+            inLanguage: 'ru-RU',
+            articleSection: section.label,
+            author: {'@type': 'Organization', name: 'Автосеть.РФ', url: `${SITE_ORIGIN}/`},
+            publisher: {
+                '@type': 'Organization',
+                name: 'Автосеть.РФ',
+                logo: {'@type': 'ImageObject', url: `${SITE_ORIGIN}/st/logo_21.svg`},
+            },
+            mainEntityOfPage: {'@type': 'WebPage', '@id': canonical},
+        }
+        const breadcrumbSchemaJson = buildBreadcrumbSchema([
+            {name: 'Главная', url: `${SITE_ORIGIN}/`},
+            {name: 'Блог', url: `${SITE_ORIGIN}/blog/`},
+            {name: section.label, url: `${SITE_ORIGIN}/blog/${section.slug}/`},
+            {name: row.name, url: canonical},
+        ])
+
+        res.render('blog', {
+            ...pageAssets(),
+            name: row.name,
+            title: row.title || row.name,
+            description: row.description || row.announce || '',
+            content,
+            image: newsImageSrc(row.image),
+            imageThumb: newsThumbSrc(row.image),
+            ogImage,
+            canonical,
+            section,
+            relatedCars,
+            catalogLinks,
+            breadcrumbSchemaJson,
+            articleSchemaJson: JSON.stringify(articleSchema).replaceAll('<', '\\u003c'),
+        })
+    } catch (error) {
+        console.error('Error rendering blog page:', error)
+        res.status(500).send('Internal Server Error')
+    }
+    return res
+}
+
+/** КОНЕЦ блог **/
 
 /** Страница документов из таблицы documents **/
 
@@ -1319,6 +1617,9 @@ router.get('/contacts/:slug', dealerPage);                  // Страница 
 
 router.get('/news', newsList);                              // Список статей из базы
 router.get('/news/:id(\\d+)', newsPage);                    // Статья из базы
+router.get('/blog', blogList);                              // Блог: все статьи
+router.get('/blog/:section(obzory|sravneniya|gaidy)', blogSection); // Раздел блога
+router.get('/blog/:slug([a-z0-9-]+)', blogPage);            // Статья блога
 
 router.get('/documents', documentsPage);                    // Документы из базы (и /documents/ тоже)
 

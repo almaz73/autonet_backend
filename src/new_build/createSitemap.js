@@ -9,6 +9,7 @@ import sqlite3 from 'sqlite3';
 import {sitePages} from '../../sitePages.js'
 import {MODEL_MIN_CARS, CITY_MODEL_MIN_CARS, catalogSlug, carFriendly, carPath, buildModelClusters, clusterCityCounts} from '../shared/catalogUrls.js'
 import {LANDING_MIN_CARS, bodyInfo, GEARBOXES, PRICE_BUCKETS} from '../shared/filterLandings.js'
+import {buildBlogSitemapXml} from '../shared/blogSitemap.js'
 import xml2js from "xml2js";
 import {sendEmail} from "../post/sendEmail.js"
 
@@ -124,12 +125,22 @@ async function addClientDbPages() {
               AND code IS NOT NULL
               AND code <> ''
         `)
+        // блог уходит в отдельный sitemap-blog.xml, в основном остаются только новости
         const newsItems = await db.all(`
             SELECT id, url
             FROM news
             WHERE active = 1
               AND url IS NOT NULL
               AND url <> ''
+              AND (section IS NULL OR section = '')
+        `)
+        const blogItems = await db.all(`
+            SELECT id, url, section, date
+            FROM news
+            WHERE active = 1
+              AND url IS NOT NULL
+              AND url <> ''
+              AND section IN ('obzory', 'sravneniya', 'gaidy')
         `)
         const dealers = await db.all(`
             SELECT id, link
@@ -147,6 +158,16 @@ async function addClientDbPages() {
         // адрес статьи в базе уже канонический, со слешем на конце
         for (const item of newsItems) addLink(`${SITE_ORIGIN}/${item.url.replace(/^\/+/, '')}`, newsDates.get(item.id))
         for (const dealer of dealers) addLink(`${SITE_ORIGIN}/${dealer.link.replace(/^\/+/, '')}`, dealerDates.get(dealer.id))
+
+        // отдельный карта-файл блога; при пустом блоге остаётся валидный пустой urlset
+        const blogXml = buildBlogSitemapXml({
+            origin: SITE_ORIGIN,
+            posts: blogItems,
+            dates: newsDates,
+            today,
+        })
+        fs.writeFileSync(path.join(FolderForSitemap, 'sitemap-blog.xml'), blogXml, 'utf-8')
+        console.log(`sitemap-blog.xml обновлён: статей ${blogItems.length}`)
     } finally {
         await db.close()
     }

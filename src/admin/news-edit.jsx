@@ -325,11 +325,22 @@ const NewsEdit = ({record: initialRecord, resource}) => {
                                 Открыть статью
                             </a>
                         ) : (
-                            <Text color="grey60">Например: /news/657193/</Text>
+                            <Text color="grey60">Например: /news/657193/ или /blog/kak-proverit-pts/</Text>
                         )}
                     </Box>
                 </Box>
                 <Field propertyPath="active" {...fields}/>
+            </Card>
+
+            <Card>
+                <H3 mb="default">Блог</H3>
+                <Field propertyPath="section" {...fields}/>
+                <Field propertyPath="brand" {...fields}/>
+                <Field propertyPath="model" {...fields}/>
+                <Text color="grey60">
+                    Раздел оставьте пустым для обычной новости. Марка и модель нужны, чтобы в статье
+                    появился блок «Автомобили по теме» со ссылками на карточки каталога.
+                </Text>
             </Card>
 
             <Card>

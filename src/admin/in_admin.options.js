@@ -433,7 +433,7 @@ export const adminJs = new AdminJS({
             resource: news,
             options: {
                 tableName: 'news',
-                listProperties: ['image', 'name', 'date', 'url', 'active'],
+                listProperties: ['image', 'name', 'section', 'date', 'url', 'active'],
                 navigation: null,
                 sort: {
                     sortBy: 'date',
@@ -476,6 +476,15 @@ export const adminJs = new AdminJS({
                     },
                 },
                 properties: {
+                    // пустой раздел — обычная новость; выбранный — статья блога
+                    section: {
+                        availableValues: [
+                            {value: '', label: '— новость —'},
+                            {value: 'obzory', label: 'Обзоры'},
+                            {value: 'sravneniya', label: 'Сравнения'},
+                            {value: 'gaidy', label: 'Гайды'},
+                        ],
+                    },
                     image: {
                         components: {list: Components.NewsPhoto},
                     },
