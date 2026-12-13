@@ -183,6 +183,11 @@ export async function resolveFilter(filterUrl, context) {
     while (segments.length && /^\d+$/.test(segments[segments.length - 1])) segments.pop()
     if (segments.length && /^\d+$/.test(segments[0])) segments.shift()
 
+    // тип авто живёт последним сегментом пути: /cars/opel/used, /cars/kia/rio/kazan/used
+    let autoType = ''
+    const lastSegment = segments[segments.length - 1]
+    if (lastSegment === 'used' || lastSegment === 'new') autoType = segments.pop()
+
     const info = {brandName: '', modelDisplay: '', cityName: '', bodyTitle: '', gearboxTitle: '', priceLabel: ''}
     let filters
 
@@ -190,8 +195,9 @@ export async function resolveFilter(filterUrl, context) {
     if (brandName) {
         info.brandName = brandName
         // марка и модель живут в пути; город может остаться в query, если в нём мало машин
-        filters = queryFilters(url, new Set(['brand', 'modelId', 'model']))
+        filters = queryFilters(url, new Set(['brand']))
         filters.brand = brandName
+        if (autoType) filters.autoType = autoType
 
         let cluster = null
         if (segments[1]) {
@@ -256,6 +262,7 @@ export async function resolveFilter(filterUrl, context) {
     if (!city && !body) {
         if (segments.length) return null
         const plainFilters = queryFilters(url, new Set())
+        if (autoType) plainFilters.autoType = autoType
         if (plainFilters.city) {
             const cityName = resolveQueryCity(ctx, plainFilters.city)
             if (cityName) {
@@ -267,6 +274,7 @@ export async function resolveFilter(filterUrl, context) {
     }
 
     filters = queryFilters(url, LANDING_FILTER_KEYS)
+    if (autoType) filters.autoType = autoType
     if (city) filters.city = city.name
     if (body) filters.bodyType = body.title
     if (gearbox) filters.gearboxType = gearbox.title
