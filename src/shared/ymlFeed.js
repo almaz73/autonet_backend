@@ -1,6 +1,14 @@
 import path from 'node:path'
 import {FolderForSitemap} from '../constants.js'
-import {carFriendly, carPath} from './catalogUrls.js'
+import {
+    catalogSlug,
+    carFriendly,
+    carPath,
+    buildModelClusters,
+    MODEL_MIN_CARS,
+    CITY_MODEL_MIN_CARS
+} from './catalogUrls.js'
+import {LANDING_MIN_CARS} from './filterLandings.js'
 
 export const FEED_FILE_PATH = path.join(FolderForSitemap, 'yml.xml')
 
@@ -99,18 +107,79 @@ function carUrl(car) {
     return SITE_ORIGIN + carPath(car.brand, car.model, linkId)
 }
 
-// Яндекс требует раздел <sets> перед <offers>, если в предложении указан <set-ids>;
-// каждая машина продаётся одним предложением, поэтому сет — сама машина
-function setXml(car) {
+// сет — страница каталога (марка, модель, город), в сниппет которой Яндекс подмешивает
+// предложения. Требования: не меньше 4 предложений в сете и URL сета не должен
+// совпадать с URL предложений, поэтому сетом не может быть карточка авто
+const SET_MIN_CARS = 4
+const SET_MIN_BY_TYPE = {
+    brand: SET_MIN_CARS,
+    model: Math.max(SET_MIN_CARS, MODEL_MIN_CARS),
+    city: LANDING_MIN_CARS,
+    cityBrand: LANDING_MIN_CARS,
+    cityModel: CITY_MODEL_MIN_CARS,
+}
+
+// модели в фиде могут писаться вариантами («RIO», «Rio X-Line»): сводим их
+// к тому же кластеру, что и посадочная страница, иначе сет получит несуществующий URL
+function modelClusterIndex(cars) {
+    const modelsByBrand = new Map()
+    for (const car of cars) {
+        const brandSlug = catalogSlug(car.brand)
+        if (!modelsByBrand.has(brandSlug)) modelsByBrand.set(brandSlug, new Map())
+        const modelSlug = catalogSlug(car.model)
+        modelsByBrand.get(brandSlug).set(modelSlug, (modelsByBrand.get(brandSlug).get(modelSlug) || 0) + 1)
+    }
+
+    const clusterByKey = new Map()
+    for (const [brandSlug, models] of modelsByBrand) {
+        const rows = [...models].map(([model, count]) => ({model, count}))
+        const {clusters, members} = buildModelClusters(rows)
+        for (const cluster of clusters.values()) clusterByKey.set(`${brandSlug}/${cluster.slug}`, cluster.slug)
+        for (const [modelSlug, clusterSlug] of members) clusterByKey.set(`${brandSlug}/${modelSlug}`, clusterSlug)
+    }
+    return clusterByKey
+}
+
+function buildCatalogSets(cars) {
+    const clusterByKey = modelClusterIndex(cars)
+    const groups = new Map()
+
+    const add = (id, type, url, name, car) => {
+        if (!groups.has(id)) groups.set(id, {id, type, url, name, cars: []})
+        groups.get(id).cars.push(car)
+    }
+
+    for (const car of cars) {
+        const brandSlug = catalogSlug(car.brand)
+        const modelSlug = catalogSlug(car.model)
+        const clusterSlug = clusterByKey.get(`${brandSlug}/${modelSlug}`) || modelSlug
+        const citySlug = catalogSlug(car.city)
+        if (!brandSlug || !clusterSlug) continue
+
+        add(`b-${brandSlug}`, 'brand', `/cars/${brandSlug}`, car.brand, car)
+        add(`m-${brandSlug}-${clusterSlug}`, 'model', `/cars/${brandSlug}/${clusterSlug}`,
+            `${car.brand} ${car.model}`, car)
+        if (!citySlug) continue
+        add(`c-${citySlug}`, 'city', `/cars/${citySlug}`, `Автомобили в ${car.city}`, car)
+        add(`cb-${citySlug}-${brandSlug}`, 'cityBrand', `/cars/${citySlug}/${brandSlug}`,
+            `${car.brand} в ${car.city}`, car)
+        add(`cm-${brandSlug}-${clusterSlug}-${citySlug}`, 'cityModel', `/cars/${brandSlug}/${clusterSlug}/${citySlug}`,
+            `${car.brand} ${car.model} в ${car.city}`, car)
+    }
+
+    return [...groups.values()].filter(group => group.cars.length >= SET_MIN_BY_TYPE[group.type])
+}
+
+function setXml(set) {
     return [
-        `      <set id="${esc(car.id)}">`,
-        `        <name>${esc(`${car.brand} ${car.model}, ${car.year}`)}</name>`,
-        `        <url>${esc(carUrl(car))}</url>`,
+        `      <set id="${esc(set.id)}">`,
+        `        <name>${esc(set.name)}</name>`,
+        `        <url>${esc(SITE_ORIGIN + set.url)}</url>`,
         '      </set>',
     ].join('\n')
 }
 
-function offerXml(car) {
+function offerXml(car, setIds) {
     const url = carUrl(car)
 
     return [
@@ -119,9 +188,8 @@ function offerXml(car) {
         `        <price>${Math.round(Number(car.price))}</price>`,
         '        <currencyId>RUR</currencyId>',
         '        <categoryId>1</categoryId>',
-        // обязательный для «Транспортных средств» идентификатор сета;
-        // каждая машина продаётся одним предложением, поэтому сет — сам оффер
-        `        <set-ids>${esc(car.id)}</set-ids>`,
+        // обязательный для «Транспортных средств» список сетов, в которые входит машина
+        `        <set-ids>${esc(setIds.join(','))}</set-ids>`,
         ...carPictures(car.images).map(picture => `        <picture>${esc(picture)}</picture>`),
         `        <name>${esc(`${car.brand} ${car.model}, ${car.year}`)}</name>`,
         `        <vendor>${esc(car.brand)}</vendor>`,
@@ -140,8 +208,19 @@ export function pickFeedCars(cars) {
 
 export function buildYml(cars, date = new Date()) {
     const feedCars = pickFeedCars(cars)
-    const sets = feedCars.map(setXml)
-    const offers = feedCars.map(offerXml)
+    const sets = buildCatalogSets(feedCars)
+
+    const setIdsByCar = new Map()
+    for (const set of sets) {
+        for (const car of set.cars) {
+            const ids = setIdsByCar.get(car.id)
+            if (ids) ids.push(set.id)
+            else setIdsByCar.set(car.id, [set.id])
+        }
+    }
+
+    // без set-ids оффер не пройдёт проверку «Транспортных средств» — такие позиции не отдаём
+    const offers = feedCars.filter(car => setIdsByCar.get(car.id)?.length)
 
     const xml = [
         '<?xml version="1.0" encoding="UTF-8"?>',
@@ -157,14 +236,14 @@ export function buildYml(cars, date = new Date()) {
         '    <categories>',
         '      <category id="1">Автомобили</category>',
         '    </categories>',
-        ...(sets.length ? ['    <sets>', ...sets, '    </sets>'] : []),
+        ...(sets.length ? ['    <sets>', ...sets.map(setXml), '    </sets>'] : []),
         '    <offers>',
-        ...offers,
+        ...offers.map(car => offerXml(car, setIdsByCar.get(car.id))),
         '    </offers>',
         '  </shop>',
         '</yml_catalog>',
         '',
     ].join('\n')
 
-    return {xml, offers: offers.length}
+    return {xml, offers: offers.length, sets: sets.length}
 }
