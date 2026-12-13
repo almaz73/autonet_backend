@@ -5,3 +5,4 @@ admin-sessions.sqlite*
 .env
 parsing.sqlite*
 .cache-warm
+sitemap-lastmod.json

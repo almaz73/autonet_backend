@@ -10,6 +10,7 @@ import {sitePages} from '../../sitePages.js'
 import {MODEL_MIN_CARS, CITY_MODEL_MIN_CARS, catalogSlug, carFriendly, carPath, buildModelClusters, clusterCityCounts} from '../shared/catalogUrls.js'
 import {LANDING_MIN_CARS, bodyInfo, GEARBOXES, PRICE_BUCKETS} from '../shared/filterLandings.js'
 import {buildBlogSitemapXml} from '../shared/blogSitemap.js'
+import {loadLastmodRegistry, saveLastmodRegistry, resolveStaticLastmod, maxDate} from '../shared/sitemapLastmod.js'
 import xml2js from "xml2js";
 import {sendEmail} from "../post/sendEmail.js"
 
@@ -21,6 +22,8 @@ const CLIENT_DB_PATH = path.resolve(__dirname, '../../client.sqlite')
 const SITE_ORIGIN = 'https://xn--80aej9aped4f.xn--p1ai'
 const SITEMAP_PATH = FolderForSitemap + '/sitemap.xml';
 const SITEMAP_PATH2 = FolderForSitemap + '/sitemap2.xml';
+// реестр хэшей статических страниц: дата меняется только при изменении контента
+const LASTMOD_REGISTRY_PATH = path.resolve(__dirname, '../../sitemap-lastmod.json')
 const parser = new xml2js.Parser({explicitArray: false});
 const builder = new xml2js.Builder({
     xmldec: {version: '1.0', encoding: 'UTF-8'}
@@ -56,6 +59,20 @@ for (const node of oldSitemapNodes) {
     }
 }
 const today = new Date().toISOString().split('T')[0]
+
+const lastmodRegistry = loadLastmodRegistry(LASTMOD_REGISTRY_PATH)
+// даты из sitePages для хабов: понадобятся, если в БД ещё нет данных
+const rootFallbackDates = new Map()
+// дату этих страниц задаёт БД, а не шаблон
+const HUB_PATHS = new Set(['/news', '/promo', '/reviews', '/documents'])
+let staticChanges = 0
+
+// SSR и каталог живут данными: хэшировать их собранные оболочки нельзя
+function isNonStaticPage(pathname) {
+    const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+    return clean === '/' || clean === '/brands' || clean === '/cars'
+        || clean.startsWith('/cars/') || HUB_PATHS.has(clean)
+}
 
 // создавать sitemap будем каждый раз заново, а старый сохраним в копию
 // создание копии
@@ -103,11 +120,35 @@ async function addRootPages() {
 
         // разделы канонически живут со слешем на конце, карточки авто и файлы — без него
         let loc = page[0]
+        const explicitDate = page[1]
         const pathname = new URL(loc).pathname
         if (!pathname.startsWith('/cars') && !pathname.includes('.') && !pathname.endsWith('/')) loc += '/'
 
-        addLink(loc, page[1])
+        // хабы разделов добавит addClientDbPages: их дата приходит из БД
+        if (HUB_PATHS.has(pathname.replace(/\/+$/, ''))) {
+            rootFallbackDates.set(loc, explicitDate)
+            continue
+        }
+        if (isNonStaticPage(pathname)) {
+            addLink(loc, explicitDate)
+            continue
+        }
+
+        const {lastmod, changed} = resolveStaticLastmod({
+            loc,
+            pathname,
+            explicitDate,
+            oldLastmod: oldLastmod.get(normalizeLoc(loc)),
+            today,
+            registry: lastmodRegistry,
+            frontDir: FolderForSitemap,
+        })
+        if (changed) staticChanges++
+        addLink(loc, lastmod)
     }
+
+    saveLastmodRegistry(LASTMOD_REGISTRY_PATH, lastmodRegistry)
+    if (staticChanges) console.log(`lastmod по изменению контента: ${staticChanges} стр.`)
 }
 
 async function addClientDbPages() {
@@ -159,6 +200,11 @@ async function addClientDbPages() {
         for (const item of newsItems) addLink(`${SITE_ORIGIN}/${item.url.replace(/^\/+/, '')}`, newsDates.get(item.id))
         for (const dealer of dealers) addLink(`${SITE_ORIGIN}/${dealer.link.replace(/^\/+/, '')}`, dealerDates.get(dealer.id))
 
+        // хабы разделов: дата — из данных БД, а не из шаблона
+        for (const [loc, date] of await getHubDates(db)) {
+            addLink(loc, maxDate(date, rootFallbackDates.get(loc), oldLastmod.get(normalizeLoc(loc))))
+        }
+
         // отдельный карта-файл блога; при пустом блоге остаётся валидный пустой urlset
         const blogXml = buildBlogSitemapXml({
             origin: SITE_ORIGIN,
@@ -183,6 +229,31 @@ async function getHistoryDates(db, column) {
         GROUP BY ${column}
     `, [historySince.toISOString()])
     return new Map(rows.map((row) => [row.id, row.lastmod]))
+}
+
+// даты хабов разделов: когда их содержимое реально менялось
+async function getHubDates(db) {
+    const [newsHub, promoHub, reviewsHub, documentsHub] = await Promise.all([
+        db.get(`SELECT date(MAX(datetime(COALESCE(updated_at, created_at, date)))) AS lastmod
+                FROM news
+                WHERE active = 1 AND (section IS NULL OR section = '')`),
+        db.get(`SELECT date(MAX(datetime(created_at))) AS lastmod
+                FROM changeHistory
+                WHERE promo_id IS NOT NULL`),
+        db.get(`SELECT date(MAX(datetime(COALESCE(created_at, date)))) AS lastmod
+                FROM review
+                WHERE published = 1 AND review IS NOT NULL AND review <> ''`),
+        db.get(`SELECT date(MAX(datetime(created_at))) AS lastmod
+                FROM changeHistory
+                WHERE document_id IS NOT NULL`),
+    ])
+    // история чистится по сроку хранения, поэтому addLink сверху доберёт дату из старого sitemap
+    return new Map([
+        [`${SITE_ORIGIN}/news/`, newsHub?.lastmod],
+        [`${SITE_ORIGIN}/promo/`, promoHub?.lastmod],
+        [`${SITE_ORIGIN}/reviews/`, reviewsHub?.lastmod],
+        [`${SITE_ORIGIN}/documents/`, documentsHub?.lastmod],
+    ])
 }
 
 // посадочные моделей (/cars/<brand>/<model>) и городов (/cars/<brand>/<model>/<city>).
