@@ -103,7 +103,7 @@
         </div>
         <cards class='cards dot4' data-col='dot4'>
             <% carsView.forEach(function(car, i) { %>
-            <%- include('partials/car_card', {car: car, idx: i + 1}) %>
+            <%- include('partials/car_card', {car: car, idx: i + 1, sizes: '(max-width: 660px) 100vw, 50vw', eager: i === 0}) %>
             <% }); %>
         </cards>
         <br><br>

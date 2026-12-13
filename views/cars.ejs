@@ -131,8 +131,9 @@
         <p class='vitrina_intro'><%= vitrinaIntro %></p>
         <% } %>
         <cards class="cards <%= viewClass %>">
+            <% const cardSizes = viewClass === 'dot8' ? '(max-width: 660px) 100vw, 25vw' : viewClass === 'dot1' ? '100vw' : '(max-width: 660px) 100vw, 50vw' %>
             <% carsView.forEach(function(car, i) { %>
-                <%- include('partials/car_card', {car: car, idx: i + 1}) %>
+                <%- include('partials/car_card', {car: car, idx: i + 1, sizes: cardSizes, eager: i === 0}) %>
                 <% if (i === 0) { %>
                     <div style="min-width: 200px; max-width: 730px"><swiper_buy></swiper_buy></div>
                 <% } %>
