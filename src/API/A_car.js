@@ -195,7 +195,9 @@ class CityListService {
                        COALESCE(ac.old, 1)       as old,
                        ac.images
                 FROM a_car ac
-                WHERE ac.id IN (${pageIds.map(() => '?').join(',')}) AND ac.images IS NOT NULL AND ac.images != ''
+                WHERE ac.id IN (${pageIds.map(() => '?').join(',')})
+                  AND ac.images IS NOT NULL
+                  AND TRIM(REPLACE(ac.images, ',', '')) <> ''
                 ORDER BY CASE ac.id ${pageIds.map((_, index) => `WHEN ? THEN ${index}`).join(' ')}
                 END
             `;
@@ -216,9 +218,8 @@ class CityListService {
                         if (el.gearboxType === 'Робот') el.gearboxType = 'AMT'
                         if (el.gearboxType === 'Вариатор') el.gearboxType = 'CVT'
                     }
-                    el.images = el.images ? el.images.split(',').map(url => url.trim()) : [];
-                    el.images.length = 5
-                    el.images = el.images.map(item => '/pub_auto/' + item.split('/').pop().split('.')[0] + '_small.webp')
+                    el.images = el.images ? el.images.split(',').map(url => url.trim()).filter(Boolean) : [];
+                    el.images = el.images.slice(0, 5).map(item => '/pub_auto/' + item.split('/').pop().split('.')[0] + '_small.webp')
                 } catch (error) {
                     console.error('Error parsing images for car ID ' + el.id + ':', error.message);
                     el.images = [];

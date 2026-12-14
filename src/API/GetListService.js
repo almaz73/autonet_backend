@@ -306,7 +306,9 @@ class GetListService {
                            ac.images
                     FROM a_car ac
                     WHERE ac.price > 400000
-                      AND ac.price < 800000`
+                      AND ac.price < 800000
+                      AND ac.images IS NOT NULL
+                      AND TRIM(REPLACE(ac.images, ',', '')) <> ''`
             const uniqueBrands = new Set();
             const uniqueResults = [];
 
@@ -325,9 +327,8 @@ class GetListService {
                                 if (el.gearboxType === 'Робот') el.gearboxType = 'AMT'
                                 if (el.gearboxType === 'Вариатор') el.gearboxType = 'CVT'
                             }
-                            el.images = el.images ? el.images.split(',').map(url => url.trim()) : [];
-                            el.images.length = 5
-                            el.images = el.images.map(item => '/pub_auto/' + item.split('/').pop().split('.')[0] + '_small.webp')
+                            el.images = el.images ? el.images.split(',').map(url => url.trim()).filter(Boolean) : [];
+                            el.images = el.images.slice(0, 5).map(item => '/pub_auto/' + item.split('/').pop().split('.')[0] + '_small.webp')
                         }
                     } catch (error) {
                         console.error('Error parsing images for car ID ' + el.id + ':', error.message);
