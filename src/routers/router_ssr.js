@@ -659,12 +659,13 @@ function contactAssets() {
         styleJs: style.js,
         styleCss: style.css,
         mainJs: main.file || '',
+        contactsJs: contacts.file || '',
         contactsCss: (contacts.css && contacts.css[0]) || '',
     }
 }
 
 // общий вид карточки дилера: страница контакта и городская главная показывают одно и то же
-function buildDealerView(dealer) {
+function buildDealerView(dealer, options = {}) {
     if (!dealer) return null
     const splitList = (value) => String(value || '').split(',').map((part) => part.trim()).filter(Boolean)
     return {
@@ -676,7 +677,7 @@ function buildDealerView(dealer) {
         brands: splitList(dealer.brands),
         email: String(dealer.email || '').trim(),
         photoUrl: dealer.url ? encodeURI(dealer.url) : '',
-        mapSrc: buildDealerMapSrc(dealer),
+        mapSrc: options.map === false ? '' : buildDealerMapSrc(dealer),
     }
 }
 
@@ -1613,6 +1614,7 @@ router.get('/buyout', buyoutPage);
 
 router.get('/brands', brandsPage);                          // Все марки: новые и с пробегом
 
+router.get('/contacts', contactsPage);                         // Контакты: список дилерских центров
 router.get('/contacts/:slug', dealerPage);                  // Страница дилерского центра (контакты)
 
 router.get('/news', withPageCache(newsList));                              // Список статей из базы
@@ -3500,6 +3502,65 @@ async function buyoutPage(req, res) {
         jsFiles,
         css1,
     })
+    return res
+}
+
+const CONTACTS_TITLE = 'Контакты - Автосеть.РФ'
+const CONTACTS_DESCRIPTION = 'Контактная информация компании Автосеть.РФ. Адреса дилерских и сервисных центров. Получить подробную информацию вы можете по телефону: 8-800-500-11-56. Звоните!'
+const CONTACTS_CANONICAL = 'https://автосеть.рф/contacts/'
+const CONTACT_REVIEW_PLATFORMS = [
+    ['Яндекс', 'reviews_yandex'],
+    ['Google', 'reviews_google'],
+    ['2ГИС', 'reviews_2gis'],
+    ['Авито', 'reviews_avito'],
+]
+
+function buildContactGroups(rows) {
+    const groups = new Map()
+    for (const row of rows) {
+        const city = row.city || 'Другой город'
+        if (!groups.has(city)) groups.set(city, [])
+        const view = buildDealerView(row, {map: false})
+        groups.get(city).push({
+            ...view,
+            city,
+            pageUrl: row.link ? encodeURI(row.link) : '',
+            reviewLinks: CONTACT_REVIEW_PLATFORMS
+                .map(([name, field]) => ({name, url: String(row[field] || '').trim()}))
+                .filter((item) => item.url),
+        })
+    }
+    return [...groups.keys()]
+        .sort((a, b) => a.localeCompare(b, 'ru'))
+        .map((city) => ({city, dealers: groups.get(city)}))
+}
+
+async function contactsPage(req, res) {
+    try {
+        // канонический адрес — со слешем на конце, как у остальных серверных страниц
+        if (!req.path.endsWith('/')) {
+            const query = req.originalUrl.slice(req.path.length)
+            return res.redirect(301, '/contacts/' + query)
+        }
+
+        const rows = await dealers.findAll({
+            attributes: ['id', 'city', 'url', 'coords', 'address', 'tel', 'days', 'profile', 'brands', 'email', 'link',
+                'reviews_yandex', 'reviews_google', 'reviews_2gis', 'reviews_avito'],
+            order: [['id', 'ASC']],
+            raw: true,
+        })
+
+        res.render('contacts', {
+            ...contactAssets(),
+            cityGroups: buildContactGroups(rows),
+            title: CONTACTS_TITLE,
+            description: CONTACTS_DESCRIPTION,
+            canonicalUrl: CONTACTS_CANONICAL,
+        })
+    } catch (error) {
+        console.error('Error rendering contacts page:', error)
+        res.status(500).send('Internal Server Error')
+    }
     return res
 }
 
