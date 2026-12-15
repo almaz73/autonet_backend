@@ -13,6 +13,7 @@ import {catalogSlug} from '../shared/catalogUrls.js';
 const AGGREGATE_CACHE_TTL = 60 * 1000
 let carCountCache = {at: 0, data: null}
 let catalogStatsCache = {at: 0, data: null}
+const latestArrivalsCache = new Map()
 
 // срез каталога для словарей комбобоксов: пусто — все авто, new/used — только свой тип
 function autoTypeSql(autoType) {
@@ -110,6 +111,26 @@ class CityListService {
      * Список последних поступлений,
      */
     async getLatestCarArrivials(startPage, city) {
+        const cacheKey = `${startPage ?? ''}|${city ?? ''}`
+        const cached = latestArrivalsCache.get(cacheKey)
+        if (cached && Date.now() - cached.at < AGGREGATE_CACHE_TTL) {
+            const value = cached.value
+            if (!value) return value
+            if (Array.isArray(value)) return value.map(el => ({...el, images: [...(el.images || [])]}))
+            return {
+                items: value.items.map(el => ({...el, images: [...(el.images || [])]})),
+                totalPages: value.totalPages
+            }
+        }
+        const value = await this._buildLatestCarArrivials(startPage, city)
+        if (latestArrivalsCache.size >= 100) {
+            latestArrivalsCache.delete(latestArrivalsCache.keys().next().value)
+        }
+        latestArrivalsCache.set(cacheKey, {at: Date.now(), value})
+        return value
+    }
+
+    async _buildLatestCarArrivials(startPage, city) {
         let pageSize = 5
         let ids = []
         const db = global.db
@@ -311,6 +332,7 @@ class CityListService {
     resetAggregateCache() {
         carCountCache = {at: 0, data: null}
         catalogStatsCache = {at: 0, data: null}
+        latestArrivalsCache.clear()
     }
 
     // какие записи каталога ещё существуют: в списке сравнения могут быть удалённые авто

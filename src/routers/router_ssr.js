@@ -1563,50 +1563,50 @@ router.use(async (req, res, next) => {
 
 router.get('/', indexPage);                                 // Главная страница
 
-router.get('/cars', carsList);                              // Страница витрины /cars
-router.get('/cars/:number(\\d+)', carsList);                // Страница витрины /cars
+router.get('/cars', withPageCache(carsList));                              // Страница витрины /cars
+router.get('/cars/:number(\\d+)', withPageCache(carsList));                // Страница витрины /cars
 
 // город × марка: «марка/город» занята моделью, поэтому городской срез идёт городом вперёд.
 // маршруты выше общих: иначе «used|new» и модель перехватят город вместо carsCityBrand
-router.get('/cars/:number(\\d+)/:city([a-z][a-z0-9-]*)/:brand([^/]+)/:autoType(used|new)', carsCityBrand);
-router.get('/cars/:number(\\d+)/:city([a-z][a-z0-9-]*)/:brand([^/]+)', carsCityBrand);
-router.get('/cars/:city([a-z][a-z0-9-]*)/:brand([^/]+)/:autoType(used|new)', carsCityBrand);
-router.get('/cars/:city([a-z][a-z0-9-]*)/:brand([^/]+)', carsCityBrand);
+router.get('/cars/:number(\\d+)/:city([a-z][a-z0-9-]*)/:brand([^/]+)/:autoType(used|new)', withPageCache(carsCityBrand));
+router.get('/cars/:number(\\d+)/:city([a-z][a-z0-9-]*)/:brand([^/]+)', withPageCache(carsCityBrand));
+router.get('/cars/:city([a-z][a-z0-9-]*)/:brand([^/]+)/:autoType(used|new)', withPageCache(carsCityBrand));
+router.get('/cars/:city([a-z][a-z0-9-]*)/:brand([^/]+)', withPageCache(carsCityBrand));
 
 // тип авто канонически живёт последним сегментом пути: /cars/used, /cars/kia/used, /cars/2/kia/rio/used
 // маршруты регистрируем раньше общих: иначе «used» попадёт в город/модель
-router.get('/cars/:number(\\d+)/:autoType(used|new)', carsList);
-router.get('/cars/:number(\\d+)/:brand([^/]+)/:autoType(used|new)', carsList);
-router.get('/cars/:number(\\d+)/:brand([^/]+)/:model([^/]+)/:autoType(used|new)', carsList);
-router.get('/cars/:number(\\d+)/:brand([^/]+)/:model([^/]+)/:city([a-z][a-z0-9-]*)/:autoType(used|new)', carsList);
-router.get('/cars/:number(\\d+)/:brand([^/]+)', carsList);  // /cars/<N>/<brand>
-router.get('/cars/:number(\\d+)/:brand([^/]+)/:model([^/]+)', carsList);  // /cars/<N>/<brand>/<model>
-router.get('/cars/:number(\\d+)/:brand([^/]+)/:model([^/]+)/:city([a-z][a-z0-9-]*)', carsList); // /cars/<N>/<brand>/<model>/<city>
+router.get('/cars/:number(\\d+)/:autoType(used|new)', withPageCache(carsList));
+router.get('/cars/:number(\\d+)/:brand([^/]+)/:autoType(used|new)', withPageCache(carsList));
+router.get('/cars/:number(\\d+)/:brand([^/]+)/:model([^/]+)/:autoType(used|new)', withPageCache(carsList));
+router.get('/cars/:number(\\d+)/:brand([^/]+)/:model([^/]+)/:city([a-z][a-z0-9-]*)/:autoType(used|new)', withPageCache(carsList));
+router.get('/cars/:number(\\d+)/:brand([^/]+)', withPageCache(carsList));  // /cars/<N>/<brand>
+router.get('/cars/:number(\\d+)/:brand([^/]+)/:model([^/]+)', withPageCache(carsList));  // /cars/<N>/<brand>/<model>
+router.get('/cars/:number(\\d+)/:brand([^/]+)/:model([^/]+)/:city([a-z][a-z0-9-]*)', withPageCache(carsList)); // /cars/<N>/<brand>/<model>/<city>
 
 router.get('/reserve', legacyReserve);                      // Старое бронирование /reserve?vin=... → карточка или 410
 router.get('/cars/car.html', legacyCarPage);                // Старые ссылки /cars/car.html?id=... → 410
 
 // тип авто в пути: /cars/used, /cars/kia/used, /cars/kia/rio/used, /cars/kia/rio/kazan/used
-router.get('/cars/:autoType(used|new)', carsList);
-router.get('/cars/:brand([^/]+)/:autoType(used|new)', carsList);
-router.get('/cars/:brand([^/]+)/:model([^/]+)/:autoType(used|new)', carsList);
-router.get('/cars/:brand([^/]+)/:model([^/]+)/:city([a-z][a-z0-9-]*)/:autoType(used|new)', carsList);
+router.get('/cars/:autoType(used|new)', withPageCache(carsList));
+router.get('/cars/:brand([^/]+)/:autoType(used|new)', withPageCache(carsList));
+router.get('/cars/:brand([^/]+)/:model([^/]+)/:autoType(used|new)', withPageCache(carsList));
+router.get('/cars/:brand([^/]+)/:model([^/]+)/:city([a-z][a-z0-9-]*)/:autoType(used|new)', withPageCache(carsList));
 
 // фильтровые посадочные матрицы: /cars/kazan, /cars/kazan/crossover/do-2-mln, /cars/kazan/avtomat.
 // бренд важнее совпадения slug'ов: неподходящий путь carsLanding отдаёт следующему маршруту
-router.get('/cars/:a([^/]+)', carsLanding);
+router.get('/cars/:a([^/]+)', withPageCache(carsLanding));
 // суффиксная нумерация городского среза марки → канонический префикс /cars/<N>/<город>/<марка>
 router.get('/cars/:city([a-z][a-z0-9-]*)/:brand([^/]+)/:page(\\d+)', carsCityBrandPage);
-router.get('/cars/:a([^/]+)/:b([^/]+)', carsLanding);
-router.get('/cars/:a([^/]+)/:b([^/]+)/:c([^/]+)', carsLanding);
-router.get('/cars/:a([^/]+)/:b([^/]+)/:c([^/]+)/:d([^/]+)', carsLanding);
+router.get('/cars/:a([^/]+)/:b([^/]+)', withPageCache(carsLanding));
+router.get('/cars/:a([^/]+)/:b([^/]+)/:c([^/]+)', withPageCache(carsLanding));
+router.get('/cars/:a([^/]+)/:b([^/]+)/:c([^/]+)/:d([^/]+)', withPageCache(carsLanding));
 
-router.get('/cars/:brand([^/]+)', carsList);                // /cars/kia
+router.get('/cars/:brand([^/]+)', withPageCache(carsList));                // /cars/kia
 
 // городская посадочная модели: /cars/kia/rio/kazan
-router.get('/cars/:brand([^/]+)/:model([^/]+)/:city([a-z][a-z0-9-]*)', carsList);
-router.get('/cars/:brand([^/]+)/:model/:linkId', carAlone); // Страница автомобиля
-router.get('/cars/:brand([^/]+)/:model([^/]+)', carsList);  // /cars/kia/rio
+router.get('/cars/:brand([^/]+)/:model([^/]+)/:city([a-z][a-z0-9-]*)', withPageCache(carsList));
+router.get('/cars/:brand([^/]+)/:model/:linkId', withPageCache(carAlone)); // Страница автомобиля
+router.get('/cars/:brand([^/]+)/:model([^/]+)', withPageCache(carsList));  // /cars/kia/rio
 //http://localhost:3000/cars/Chevrolet/Camaro/2021-Tver-3250000-66525km
 
 router.get('/buyout', buyoutPage);
@@ -1615,11 +1615,11 @@ router.get('/brands', brandsPage);                          // Все марки
 
 router.get('/contacts/:slug', dealerPage);                  // Страница дилерского центра (контакты)
 
-router.get('/news', newsList);                              // Список статей из базы
-router.get('/news/:id(\\d+)', newsPage);                    // Статья из базы
-router.get('/blog', blogList);                              // Блог: все статьи
-router.get('/blog/:section(obzory|sravneniya|gaidy)', blogSection); // Раздел блога
-router.get('/blog/:slug([a-z0-9-]+)', blogPage);            // Статья блога
+router.get('/news', withPageCache(newsList));                              // Список статей из базы
+router.get('/news/:id(\\d+)', withPageCache(newsPage));                    // Статья из базы
+router.get('/blog', withPageCache(blogList));                              // Блог: все статьи
+router.get('/blog/:section(obzory|sravneniya|gaidy)', withPageCache(blogSection)); // Раздел блога
+router.get('/blog/:slug([a-z0-9-]+)', withPageCache(blogPage));            // Статья блога
 
 router.get('/documents', documentsPage);                    // Документы из базы (и /documents/ тоже)
 
@@ -1650,7 +1650,7 @@ async function getCitySlugMap() {
 // держим готовый HTML в памяти и отдаём мгновенно, а после обновления базы пересобираем
 const PAGE_CACHE_TTL = 60 * 60 * 1000
 const PAGE_CACHE_STALE_LIMIT = 24 * 60 * 60 * 1000
-const PAGE_CACHE_LIMIT = 300
+const PAGE_CACHE_LIMIT = 600
 const pageHtmlCache = new Map()
 const pageRefreshes = new Map()
 
@@ -1664,6 +1664,9 @@ function getCachedPage(key) {
         pageHtmlCache.delete(key)
         return null
     }
+    // LRU: свежий запрос поднимает страницу в конец очереди на вытеснение
+    pageHtmlCache.delete(key)
+    pageHtmlCache.set(key, entry)
     return {html: entry.html, fresh: age <= PAGE_CACHE_TTL}
 }
 
@@ -1674,6 +1677,78 @@ function setCachedPage(key, html) {
     pageHtmlCache.set(key, {at: Date.now(), html})
 }
 
+// рекламные метки не меняют контент: не плодим из-за них отдельные копии HTML
+const TRACKING_QUERY_KEYS = new Set([
+    'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content',
+    'yclid', 'gclid', 'fbclid', '_openstat', 'roistat', 'roistat_visit', 'bxajaxid',
+])
+
+function pageViewClass(req) {
+    const viewMatch = /(?:^|;\s*)TYPE_VIEW=(dot8|dot4|dot1)/.exec(req?.headers?.cookie || '')
+    return viewMatch ? viewMatch[1] : 'dot8'
+}
+
+function cachedPageKey(req) {
+    try {
+        const url = new URL(req.originalUrl, 'http://cache.local')
+        const params = [...url.searchParams.entries()]
+            .filter(([key]) => !TRACKING_QUERY_KEYS.has(key.toLowerCase()))
+            .sort(([a, av], [b, bv]) => a.localeCompare(b) || String(av).localeCompare(String(bv)))
+        const query = params.length ? '?' + new URLSearchParams(params).toString() : ''
+        return `${req.path}${query}|${pageViewClass(req)}`
+    } catch {
+        return `${req.originalUrl}|${pageViewClass(req)}`
+    }
+}
+
+// кэш SSR-HTML для каталога, карточек и статей: страницы не зависят от посетителя,
+// кроме выбранного вида сетки (TYPE_VIEW), который входит в ключ кэша
+function withPageCache(handler) {
+    return async function cachedPageHandler(req, res, next) {
+        if (req.method !== 'GET' || req.cacheBypass) return handler(req, res, next)
+
+        const cacheKey = cachedPageKey(req)
+        const cached = getCachedPage(cacheKey)
+        if (cached) {
+            if (!cached.fresh) {
+                refreshPageInBackground(req.app, {
+                    cacheKey,
+                    urlPath: req.originalUrl,
+                    handler,
+                    params: req.params,
+                    cookie: `TYPE_VIEW=${pageViewClass(req)}`,
+                })
+            }
+            return res.type('html').send(cached.html)
+        }
+
+        const originalSend = res.send
+        let captured = false
+        res.send = function (body) {
+            if (!captured && res.statusCode === 200 && typeof body === 'string' && body.length > 500) {
+                const type = String(res.getHeader('content-type') || '')
+                if ((!type || /text\/html/i.test(type)) && !res.getHeader('set-cookie')) {
+                    captured = true
+                    setCachedPage(cacheKey, body)
+                }
+            }
+            return originalSend.call(this, body)
+        }
+        // если обработчик не наш (отдал next()), возвращаем res.send как было,
+        // чтобы не закэшировать ответ следующего маршрута под этим ключом
+        const restoreAndNext = (error) => {
+            res.send = originalSend
+            return next(error)
+        }
+        try {
+            return await handler(req, res, restoreAndNext)
+        } catch (error) {
+            res.send = originalSend
+            throw error
+        }
+    }
+}
+
 // каталог обновился: сбрасываем и HTML, и агрегаты, из которых он собран
 export function resetSsrCaches() {
     pageHtmlCache.clear()
@@ -1682,6 +1757,7 @@ export function resetSsrCaches() {
     landingLinkData = null
     landingLinkDataAt = 0
     A_car.resetAggregateCache()
+    GetListService.resetResultCache()
 }
 
 async function indexPage(req, res) {
@@ -1788,7 +1864,9 @@ async function indexPage(req, res) {
         page,
         title,
         description,
-        keywords
+        keywords,
+        // страницы «новых поступлений» ?new=N — дубли главной, в индекс отдаём только первую
+        robots: startPage ? 'noindex, follow' : 'index, follow'
     }, (error, html) => {
         if (error) {
             console.error('Error rendering index page:', error)
@@ -3457,18 +3535,34 @@ async function dealerPage(req, res) {
 
 // прогреваем страницы тем же кодом, что и обычные запросы: делаем лёгкие
 // заглушки req/res, а шаблон рендерим через настоящее Express-приложение
-function renderPageToCache(app, {urlPath, handler, params = {}}) {
+function renderPageToCache(app, {urlPath, handler, params = {}, cookie = ''}) {
     return new Promise((resolve, reject) => {
+        const [pathname, search = ''] = String(urlPath).split('?')
+        const query = {}
+        for (const [key, value] of new URLSearchParams(search)) {
+            if (query[key] === undefined) query[key] = value
+            else if (Array.isArray(query[key])) query[key].push(value)
+            else query[key] = [query[key], value]
+        }
+        const headers = {host: '127.0.0.1'}
+        if (cookie) headers.cookie = cookie
         const req = {
             app,
             method: 'GET',
             url: urlPath,
             originalUrl: urlPath,
-            path: urlPath,
-            query: {},
+            path: pathname,
+            query,
             params,
-            headers: {host: '127.0.0.1'},
+            headers,
+            get(name) {
+                const key = String(name || '').toLowerCase()
+                return this.headers[key] || ''
+            },
             ip: '127.0.0.1',
+            protocol: 'https',
+            secure: true,
+            hostname: '127.0.0.1',
             accepts: () => 'html',
             cacheBypass: true, // рендерим заново, а не отдаём просроченный HTML
         }
@@ -3501,8 +3595,13 @@ function renderPageToCache(app, {urlPath, handler, params = {}}) {
             setHeader() {
                 return this
             },
+            getHeader() {
+                return undefined
+            },
             redirect(url) {
-                fail(new Error(`редирект на ${url}`))
+                const error = new Error(`редирект на ${url}`)
+                error.redirect = true
+                fail(error)
                 return this
             },
             send(html) {
@@ -3525,10 +3624,15 @@ function renderPageToCache(app, {urlPath, handler, params = {}}) {
 function refreshPageInBackground(app, target) {
     if (!app || pageRefreshes.has(target.cacheKey)) return
     const promise = renderPageToCache(app, target)
-        .then(({status}) => {
-            if (status >= 400) throw new Error(`HTTP ${status}`)
+        .then(({status, html}) => {
+            if (status >= 300 || !html) throw new Error(`HTTP ${status}`)
+            setCachedPage(target.cacheKey, html)
         })
-        .catch((error) => console.error(`[cache] ${target.urlPath}: ${error.message}`))
+        .catch((error) => {
+            // страница удалена или переехала — старую копию не отдаём
+            if (error.redirect || /^HTTP [34]/.test(error.message)) pageHtmlCache.delete(target.cacheKey)
+            console.error(`[cache] ${target.urlPath}: ${error.message}`)
+        })
         .finally(() => pageRefreshes.delete(target.cacheKey))
     pageRefreshes.set(target.cacheKey, promise)
 }
@@ -3565,7 +3669,8 @@ export function warmPublicPagesCache(app, {log = false} = {}) {
         for (const target of targets) {
             try {
                 const {status, html} = await renderPageToCache(app, target)
-                if (status >= 400 || !html) throw new Error(`HTTP ${status}`)
+                if (status >= 300 || !html) throw new Error(`HTTP ${status}`)
+                setCachedPage(target.cacheKey, html)
                 warmed++
             } catch (error) {
                 console.error(`[cache] ${target.urlPath}: ${error.message}`)

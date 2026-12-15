@@ -13,7 +13,7 @@
     <meta property='og:locale' content='ru_RU'>
     <meta property='og:site_name' content='АВТОСЕТЬ.РФ'>
     <meta http-equiv='Content-Type' content='text/html; charset=UTF-8'>
-    <meta name='robots' content='index, follow'>
+    <meta name='robots' content='<%= typeof robots !== "undefined" ? robots : "index, follow" %>'>
     <meta name='keywords' content='<%= keywords %>'>
     <meta name='description' content='<%= description %>'>
     <meta property='og:description' content='<%= description %>'>

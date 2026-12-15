@@ -1,6 +1,44 @@
 // src/api/GetListService.js
 import {NON_PASSENGER_BODY_TYPES} from '../shared/bodyTypes.js'
 
+// выдача и счётчики читаются на каждом заходе главной и каталога:
+// короткий кэш снимает одинаковые запросы с фронта и краулеров
+const RESULT_CACHE_TTL = 60 * 1000
+const RESULT_CACHE_LIMIT = 200
+const resultCache = new Map()
+
+function resultKey(prefix, payload = {}) {
+    const entries = Object.entries(payload)
+        .map(([key, value]) => [
+            key,
+            Array.isArray(value)
+                ? value.map(item => String(item).trim()).join(',')
+                : String(value ?? '').trim()
+        ])
+        .filter(([, value]) => value !== '')
+        .sort(([a], [b]) => a.localeCompare(b))
+    return prefix + '|' + JSON.stringify(entries)
+}
+
+function getCachedResult(key) {
+    const entry = resultCache.get(key)
+    if (!entry) return undefined
+    if (Date.now() - entry.at > RESULT_CACHE_TTL) {
+        resultCache.delete(key)
+        return undefined
+    }
+    resultCache.delete(key)
+    resultCache.set(key, entry)
+    return entry.value
+}
+
+function setCachedResult(key, value) {
+    if (resultCache.size >= RESULT_CACHE_LIMIT && !resultCache.has(key)) {
+        resultCache.delete(resultCache.keys().next().value)
+    }
+    resultCache.set(key, {at: Date.now(), value})
+}
+
 class GetListService {
     // условия фильтра общие для выдачи и для счётчика:
     // цифра «N предложений» должна совпадать с totalCount из getList
@@ -75,8 +113,13 @@ class GetListService {
         }
 
         if (filter.engineCapacity) {
-            whereConditions.push('UPPER(ac.prop_steering_wheel) = UPPER(?)');
-            params.push(filter.engineCapacity)
+            const rawCapacity = Number(String(filter.engineCapacity).replace(',', '.'))
+            if (Number.isFinite(rawCapacity) && rawCapacity > 0) {
+                // в базе объём в см³, в фильтре «до» вводят литры (1.6) или сразу см³ (1600)
+                const capacity = rawCapacity < 100 ? Math.round(rawCapacity * 1000) : Math.round(rawCapacity)
+                whereConditions.push('CAST(ac.prop_engine_capacity AS REAL) > 0 AND CAST(ac.prop_engine_capacity AS REAL) <= ?');
+                params.push(capacity)
+            }
         }
 
         if (filter.brand) {
@@ -118,6 +161,9 @@ class GetListService {
 
     // только счётчик: без выборки карточек, картинок и JSON — для «N предложений» на главной
     async getListCount(filter = {}) {
+        const key = resultKey('count', filter)
+        const cached = getCachedResult(key)
+        if (cached !== undefined) return cached
         const db = global.db;
         try {
             const {whereConditions, params} = this.buildWhere(filter)
@@ -129,7 +175,9 @@ class GetListService {
             }
 
             const countResult = await db.get(countQuery, params);
-            return {totalCount: Number(countResult.totalCount) || 0};
+            const result = {totalCount: Number(countResult.totalCount) || 0};
+            setCachedResult(key, result)
+            return result;
         } catch (error) {
             console.error('Error retrieving car list count:', error.message);
             throw error;
@@ -139,6 +187,9 @@ class GetListService {
     // диапазон цен и число предложений по тем же фильтрам, что у getList:
     // нужно для AggregateOffer в разметке листинга
     async getListStats(filter = {}) {
+        const key = resultKey('stats', filter)
+        const cached = getCachedResult(key)
+        if (cached !== undefined) return cached
         const db = global.db;
         try {
             const {whereConditions, params} = this.buildWhere(filter)
@@ -153,11 +204,13 @@ class GetListService {
             }
 
             const row = await db.get(query, params);
-            return {
+            const result = {
                 totalCount: Number(row.totalCount) || 0,
                 lowPrice: Number(row.lowPrice) || 0,
                 highPrice: Number(row.highPrice) || 0,
             };
+            setCachedResult(key, result)
+            return result;
         } catch (error) {
             console.error('Error retrieving car list stats:', error.message);
             throw error;
@@ -167,6 +220,9 @@ class GetListService {
     async getList(filter) {
         const limit = filter.limit || 10; // Default limit
         const offset = filter.offset || 0; // Default offset
+        const key = resultKey('list', {...filter, limit, offset})
+        const cached = getCachedResult(key)
+        if (cached !== undefined) return cached
 
         const db = global.db;
         try {
@@ -267,10 +323,12 @@ class GetListService {
             const countResult = await db.get(countQuery, countParams);
             const totalCount = countResult.totalCount;
 
-            return {
+            const result = {
                 items,
                 totalCount
             };
+            setCachedResult(key, result)
+            return result;
         } catch (error) {
             console.error('Error retrieving car list with pagination:', error.message);
             throw error;
@@ -278,6 +336,9 @@ class GetListService {
     }
 
     async getSpecials(city) {
+        const key = resultKey('specials', {city})
+        const cached = getCachedResult(key)
+        if (cached !== undefined) return cached
         const db = global.db
         try {
             const bodyPlaceholders = NON_PASSENGER_BODY_TYPES.map(() => '?').join(', ')
@@ -364,11 +425,17 @@ class GetListService {
                 collect(await db.all(query + ' ' + nonPassengerOrder + ' LIMIT 30', [...params, ...NON_PASSENGER_BODY_TYPES]))
             }
 
-            return uniqueResults.slice(0, 5);
+            const result = uniqueResults.slice(0, 5);
+            setCachedResult(key, result)
+            return result;
         } catch (error) {
             console.error('Error retrieving special cars from a_car table:', error.message);
             throw error;
         }
+    }
+
+    resetResultCache() {
+        resultCache.clear()
     }
 }
 

@@ -12,7 +12,7 @@ class Controllers {
     async test(req, res) {
         try {
             console.log(`   ⚡ test ⚡ test ⚡ Есть связь с сервером !!! ${Version}`)
-            res.json(` ⚡ ⚡ ⚡ Есть связь с сервером!!! ⚡ ⚡ ⚡ ${Version}`);
+            res.json(` ⚡ ⚡ ⚡ Есть связь с сервером!!! ⚡ ⚡ ⚡ ${Version}. Текущий NODE_EN ${process.env.NODE_ENV}`);
         } catch (error) {
             console.error('Ошибка сервера:', error);
             res.status(500).json({
