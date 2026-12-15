@@ -232,6 +232,19 @@ export async function resolveFilter(filterUrl, context) {
     if (city) info.cityName = city.name
     let rest = city ? segments.slice(1) : segments
 
+    // городской срез марки: /cars/<город>/<марка>[/used|new]
+    if (city && rest.length === 1) {
+        const cityBrandName = ctx.brands.get(catalogSlug(rest[0]))
+        if (cityBrandName) {
+            const cityBrandFilters = queryFilters(url, new Set(['brand', 'city']))
+            cityBrandFilters.brand = cityBrandName
+            cityBrandFilters.city = city.name
+            if (autoType) cityBrandFilters.autoType = autoType
+            info.brandName = cityBrandName
+            return {normalized, filters: cityBrandFilters, ...info}
+        }
+    }
+
     let body = null
     if (rest.length) {
         body = ctx.bodies.get(rest[0]) || null
@@ -263,6 +276,13 @@ export async function resolveFilter(filterUrl, context) {
         if (segments.length) return null
         const plainFilters = queryFilters(url, new Set())
         if (autoType) plainFilters.autoType = autoType
+        if (plainFilters.brand) {
+            const brandName = ctx.brands.get(catalogSlug(plainFilters.brand))
+            if (brandName) {
+                info.brandName = brandName
+                plainFilters.brand = brandName
+            }
+        }
         if (plainFilters.city) {
             const cityName = resolveQueryCity(ctx, plainFilters.city)
             if (cityName) {

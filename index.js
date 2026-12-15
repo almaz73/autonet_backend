@@ -7,6 +7,7 @@ import router from "./src/routers/router.js"; // Updated path to reflect router.
 import {fileURLToPath} from 'url';
 import path from "path";
 import fs from "node:fs";
+import zlib from "node:zlib";
 import router_ssr, {warmPublicPagesCache} from "./src/routers/router_ssr.js";
 import router_buyout from "./src/routers/router_buyout.js";
 import router_parsing from "./src/parsing/router_parsing.js";
@@ -97,6 +98,36 @@ if (trustProxy) {
 } else if (isProduction) {
     app.set('trust proxy', 1)
 }
+
+// gzip для HTML и JSON: страницы каталога весят 80–120 КБ, сжатие отдаёт ~20 КБ
+const COMPRESSIBLE_TYPE = /^(?:text\/|application\/(?:json|javascript|xml|manifest\+json)|image\/svg\+xml)/i
+app.use((req, res, next) => {
+    if (req.method === 'HEAD' || !/\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) return next()
+    res.vary('Accept-Encoding')
+    const originalSend = res.send
+    res.send = function (body) {
+        if (body == null || this.getHeader('Content-Encoding')) return originalSend.call(this, body)
+        let type = this.getHeader('Content-Type')
+        if (!type && typeof body === 'string') {
+            type = 'text/html; charset=utf-8'
+            this.setHeader('Content-Type', type)
+        }
+        if (!type || !COMPRESSIBLE_TYPE.test(String(type))) return originalSend.call(this, body)
+        let buffer
+        if (typeof body === 'string') buffer = Buffer.from(body)
+        else if (Buffer.isBuffer(body)) buffer = body
+        else return originalSend.call(this, body)
+        if (buffer.length < 1024) return originalSend.call(this, body)
+        zlib.gzip(buffer, (error, compressed) => {
+            if (error) return originalSend.call(this, body)
+            this.setHeader('Content-Encoding', 'gzip')
+            this.removeHeader('Content-Length')
+            originalSend.call(this, compressed)
+        })
+        return this
+    }
+    next()
+})
 
 const adminRootPath = adminJs.options.rootPath
 app.use(adminRootPath, adminLoginRateLimit) // ограничение попыток входа
