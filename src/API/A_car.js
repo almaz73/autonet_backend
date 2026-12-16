@@ -9,8 +9,8 @@ import path from "path";
 import {catalogSlug} from '../shared/catalogUrls.js';
 
 // агрегаты каталога меняются только при импорте, а нужны на каждой странице:
-// короткий кэш снимает повторные тяжёлые запросы при обновлениях страниц
-const AGGREGATE_CACHE_TTL = 60 * 1000
+// сбрасываются resetAggregateCache после публикации; 5 часов — запасной TTL
+const AGGREGATE_CACHE_TTL = 5 * 60 * 60 * 1000
 let carCountCache = {at: 0, data: null}
 let catalogStatsCache = {at: 0, data: null}
 const latestArrivalsCache = new Map()
