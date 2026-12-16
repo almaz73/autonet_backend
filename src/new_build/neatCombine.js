@@ -70,6 +70,16 @@ export async function startUpdate(step = 0) {
         }
     }
 
+    // веб-сервер работает отдельным процессом: метка сообщает ему сразу после
+    // публикации БД, что пора пересобрать кэш страниц
+    const markCacheWarm = () => {
+        try {
+            fs.writeFileSync(CACHE_WARM_FILE, String(Date.now()))
+        } catch (error) {
+            console.error('Не удалось записать метку прогрева кэша:', error.message)
+        }
+    }
+
     await runStep(1, false, _copyXml) // если XML не скачался, парсер возьмёт копию прошлого запуска
     await runStep(2, true, () => _clearTables(db))
     await runStep(3, true, () => _parseXMLToBD(db))
@@ -78,7 +88,11 @@ export async function startUpdate(step = 0) {
     await runStep(6, false, () => _clearBadPhotos(db))
     await runStep(7, true, () => _createHelpFiles(db))
     await runStep(8, false, _addNewPhotos)
-    await runStep(9, true, () => _publicBD(db))
+    await runStep(9, true, async () => {
+        const result = await _publicBD(db)
+        markCacheWarm()
+        return result
+    })
     // await runStep(10, false, () => _updHistory())
     await runStep(11, false, () => _createYmlFeed(db))
     // createSitemap.js — скрипт с побочным эффектом при импорте: перезаписывает sitemap.xml
@@ -93,14 +107,6 @@ export async function startUpdate(step = 0) {
     const duration = parseInt((endTime - startTime) / 1000);
     addReportAboutUpdate(`\n::   Общее время обновления сайта ${duration} сек. ::`)
     await db.close();
-
-    // веб-сервер работает отдельным процессом: метка сообщает ему,
-    // что база опубликована и пора пересобрать кэш страниц
-    try {
-        fs.writeFileSync(CACHE_WARM_FILE, String(Date.now()))
-    } catch (error) {
-        console.error('Не удалось записать метку прогрева кэша:', error.message)
-    }
 
     console.log('reportAboutUpdate = ', reportAboutUpdate)
     if (!isLocal) await sendEmail(reportAboutUpdate);
