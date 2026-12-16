@@ -1693,9 +1693,24 @@ async function getCitySlugMap() {
 // держим готовый HTML в памяти и отдаём мгновенно, а после обновления базы пересобираем
 const PAGE_CACHE_TTL = 60 * 60 * 1000
 const PAGE_CACHE_STALE_LIMIT = 24 * 60 * 60 * 1000
+// замер: HTML каталога ~100 КБ в UTF-8, в heap V8 (two-byte строки) ~178 КБ;
+// бюджет в 64 МБ не даёт долгоживущему кэшу страниц разрастись при росте лимита TTL
 const PAGE_CACHE_LIMIT = 600
+const PAGE_CACHE_MAX_BYTES = 64 * 1024 * 1024
 const pageHtmlCache = new Map()
 const pageRefreshes = new Map()
+let pageCacheBytes = 0
+
+function pageHtmlBytes(html) {
+    return html.length * 2
+}
+
+function removeCachedPage(key) {
+    const entry = pageHtmlCache.get(key)
+    if (!entry) return
+    pageHtmlCache.delete(key)
+    pageCacheBytes -= entry.bytes
+}
 
 // свежий HTML отдаём сразу; просроченный тоже, но запускаем пересборку в фоне,
 // чтобы посетитель никогда не ждал рендер. Совсем старую запись не отдаём
@@ -1704,7 +1719,7 @@ function getCachedPage(key) {
     if (!entry) return null
     const age = Date.now() - entry.at
     if (age > PAGE_CACHE_STALE_LIMIT) {
-        pageHtmlCache.delete(key)
+        removeCachedPage(key)
         return null
     }
     // LRU: свежий запрос поднимает страницу в конец очереди на вытеснение
@@ -1714,10 +1729,14 @@ function getCachedPage(key) {
 }
 
 function setCachedPage(key, html) {
-    if (pageHtmlCache.size >= PAGE_CACHE_LIMIT && !pageHtmlCache.has(key)) {
-        pageHtmlCache.delete(pageHtmlCache.keys().next().value)
+    removeCachedPage(key)
+    const bytes = pageHtmlBytes(html)
+    if (bytes > PAGE_CACHE_MAX_BYTES) return
+    while (pageHtmlCache.size && (pageHtmlCache.size >= PAGE_CACHE_LIMIT || pageCacheBytes + bytes > PAGE_CACHE_MAX_BYTES)) {
+        removeCachedPage(pageHtmlCache.keys().next().value)
     }
-    pageHtmlCache.set(key, {at: Date.now(), html})
+    pageHtmlCache.set(key, {at: Date.now(), html, bytes})
+    pageCacheBytes += bytes
 }
 
 // рекламные метки не меняют контент: не плодим из-за них отдельные копии HTML
@@ -1795,6 +1814,7 @@ function withPageCache(handler) {
 // каталог обновился: сбрасываем и HTML, и агрегаты, из которых он собран
 export function resetSsrCaches() {
     pageHtmlCache.clear()
+    pageCacheBytes = 0
     landingContext = null
     landingContextAt = 0
     landingLinkData = null
@@ -3715,7 +3735,7 @@ function refreshPageInBackground(app, target) {
         })
         .catch((error) => {
             // страница удалена или переехала — старую копию не отдаём
-            if (error.redirect || /^HTTP [34]/.test(error.message)) pageHtmlCache.delete(target.cacheKey)
+            if (error.redirect || /^HTTP [34]/.test(error.message)) removeCachedPage(target.cacheKey)
             console.error(`[cache] ${target.urlPath}: ${error.message}`)
         })
         .finally(() => pageRefreshes.delete(target.cacheKey))

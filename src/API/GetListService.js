@@ -4,10 +4,28 @@ import {NON_PASSENGER_BODY_TYPES} from '../shared/bodyTypes.js'
 // выдача и счётчики читаются на каждом заходе главной и каталога:
 // короткий кэш снимает одинаковые запросы с фронта и краулеров
 const RESULT_CACHE_TTL = 60 * 1000
-const RESULT_CACHE_LIMIT = 200
-const resultCache = new Map()
+// раздельные лимиты: тяжёлая выдача не вытесняет дешёвые счётчики.
+// замер: getList(14) ~15 КБ heap, поэтому 1000 выдач ограничены ~15 МБ
+const RESULT_CACHE_LIMITS = {
+    list: 1000,
+    count: 2000,
+    stats: 1000,
+    specials: 100,
+}
+const RESULT_CACHE_DEFAULT_LIMIT = 200
+const resultCaches = new Map()
 const pendingResults = new Map()
 let cacheGeneration = 0
+
+function resultCacheFor(key) {
+    const prefix = key.slice(0, key.indexOf('|'))
+    let cache = resultCaches.get(prefix)
+    if (!cache) {
+        cache = new Map()
+        resultCaches.set(prefix, cache)
+    }
+    return {cache, limit: RESULT_CACHE_LIMITS[prefix] ?? RESULT_CACHE_DEFAULT_LIMIT}
+}
 
 function resultKey(prefix, payload = {}) {
     const entries = Object.entries(payload)
@@ -23,22 +41,23 @@ function resultKey(prefix, payload = {}) {
 }
 
 function getCachedResult(key) {
-    const entry = resultCache.get(key)
+    const {cache} = resultCacheFor(key)
+    const entry = cache.get(key)
     if (!entry) return undefined
     if (Date.now() - entry.at > RESULT_CACHE_TTL) {
-        resultCache.delete(key)
+        cache.delete(key)
         return undefined
     }
-    resultCache.delete(key)
-    resultCache.set(key, entry)
+    cache.delete(key)
+    cache.set(key, entry)
     return entry.value
 }
 
 function setCachedResult(key, value) {
-    if (resultCache.size >= RESULT_CACHE_LIMIT && !resultCache.has(key)) {
-        resultCache.delete(resultCache.keys().next().value)
-    }
-    resultCache.set(key, {at: Date.now(), value})
+    const {cache, limit} = resultCacheFor(key)
+    if (cache.has(key)) cache.delete(key)
+    if (cache.size >= limit) cache.delete(cache.keys().next().value)
+    cache.set(key, {at: Date.now(), value})
 }
 
 // одинаковые одновременные запросы с одним ключом выполняют SQL один раз:
@@ -453,7 +472,7 @@ class GetListService {
 
     resetResultCache() {
         cacheGeneration++
-        resultCache.clear()
+        for (const cache of resultCaches.values()) cache.clear()
         pendingResults.clear()
     }
 }
