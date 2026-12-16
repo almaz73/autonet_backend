@@ -18,6 +18,7 @@ export async function _parseNewCarsToBD(db) {
 
     await ensureOldColumn(db)
     await ensureDescriptionColumn(db)
+    const canonicalPhotoMap = await loadCanonicalPhotoMap(db)
 
     let inserted = 0
     let readFeeds = 0
@@ -46,7 +47,7 @@ export async function _parseNewCarsToBD(db) {
                         reject(err)
                         return
                     }
-                    return processNewCarsData(result, db, feed)
+                    return processNewCarsData(result, db, feed, canonicalPhotoMap)
                         .then(resolve)
                         .catch(reject)
                 })
@@ -62,20 +63,46 @@ export async function _parseNewCarsToBD(db) {
     return ` В БД ${inserted} новых автомобиля`
 }
 
-async function processNewCarsData(parsedData, db, feed) {
+async function loadCanonicalPhotoMap(db) {
+    const map = new Map()
+    try {
+        const rows = await db.all('SELECT original, arrayDublicates FROM dublicates')
+        for (const row of rows) {
+            if (!row?.original) continue
+            let items
+            try {
+                items = JSON.parse(row.arrayDublicates || '[]')
+            } catch {
+                continue
+            }
+            if (!Array.isArray(items)) continue
+            for (const item of items) {
+                const url = typeof item === 'string' ? item : item?.url
+                if (url) map.set(String(url).trim(), row.original)
+            }
+        }
+    } catch (error) {
+        if (!/no such table/i.test(error?.message || '')) {
+            console.warn('Не удалось прочитать таблицу dublicates:', error.message)
+        }
+    }
+    return map
+}
+
+async function processNewCarsData(parsedData, db, feed, canonicalPhotoMap) {
     const carsNode = parsedData?.data?.cars?.car
     if (!carsNode) throw new Error('Неизвестный формат XML новых авто: нет узла <data><cars><car>')
 
     const cars = Array.isArray(carsNode) ? carsNode : [carsNode]
-    return insertCars(cars, db, feed)
+    return insertCars(cars, db, feed, canonicalPhotoMap)
 }
 
-async function insertCars(cars, db, feed) {
+async function insertCars(cars, db, feed, canonicalPhotoMap) {
     let insertedCount = 0
 
     for (const car of cars) {
         try {
-            const row = mapNewCar(car, feed)
+            const row = mapNewCar(car, feed, canonicalPhotoMap)
             if (!row.brand || !row.model) {
                 console.warn(`Пропущено новое авто без марки/модели: ${row.name || row.id}`)
                 continue
@@ -124,7 +151,7 @@ function normalizeBrand(brand) {
     return BRAND_ALIASES.get(String(brand).toUpperCase()) || brand
 }
 
-function mapNewCar(car, feed) {
+function mapNewCar(car, feed, canonicalPhotoMap) {
     const brand = normalizeBrand(text(car.mark_id) || text(feed.brand))
     const model = normalizeModel(car.folder_id)
     const uniqueId = text(car.unique_id) || text(car.vin)
@@ -134,6 +161,15 @@ function mapNewCar(car, feed) {
     let engineCapacity = number(car.volume)
     if (engineCapacity != null && engineCapacity > 0 && engineCapacity <= 50) {
         engineCapacity = Math.round(engineCapacity * 1000)
+    }
+
+    const images = []
+    const seenImages = new Set()
+    for (const url of extractImages(car)) {
+        const canonical = canonicalPhotoMap?.get(url) || url
+        if (seenImages.has(canonical)) continue
+        seenImages.add(canonical)
+        images.push(canonical)
     }
 
     return {
@@ -158,7 +194,7 @@ function mapNewCar(car, feed) {
         description: text(car.description),
         city: text(car.location) || text(feed.address),
         vin: text(car.vin) || uniqueId,
-        images: extractImages(car).join(', ') || null,
+        images: images.join(', ') || null,
     }
 }
 

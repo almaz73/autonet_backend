@@ -1,8 +1,14 @@
 import fs from 'fs';
 import path from 'path';
+import http from 'node:http';
+import https from 'node:https';
 import {fileURLToPath} from 'url';
 import axios from 'axios';
 import sharp from "sharp";
+
+// keep-alive сокеты axios/follow-redirects копят error-listener'ы на TLSSocket
+const HTTP_AGENT = new http.Agent({keepAlive: false});
+const HTTPS_AGENT = new https.Agent({keepAlive: false});
 
 // Get the current directory name since __dirname is not available in ES modules
 const __filename = fileURLToPath(import.meta.url);
@@ -28,7 +34,9 @@ class CreaterSmallBigPhoto {
                 method: 'GET',
                 url: imageUrl,
                 responseType: 'arraybuffer',
-                timeout: 60000
+                timeout: 60000,
+                httpAgent: HTTP_AGENT,
+                httpsAgent: HTTPS_AGENT
             });
 
             await createSmallPhoto(baseName, uploadDir, response.data);

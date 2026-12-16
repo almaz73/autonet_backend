@@ -11,6 +11,7 @@ import {sendEmail} from "../post/sendEmail.js";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const pubAutoPath = path.join(__dirname, '../..', FolderPhoto);
+const dbPath = path.resolve(__dirname, '../../database.sqlite');
 
 // сравнивая базу и список фоток, создаем список для удаления.
 // логика:
@@ -44,6 +45,7 @@ function getLinksFromFolder() {
         const files = fs.readdirSync(pubAutoPath, {withFileTypes: true});
 
         let result = files
+            .filter(el => el.isFile())
             // .map(file => ({
             //     // photoName: file.name,
             //     // createDate: fs.statSync(path.join(pubAutoPath, file.name)).birthtime
@@ -61,7 +63,7 @@ function getLinksFromFolder() {
 
 async function getLinksFromBD() {
     const db = await open({
-        filename: './database.sqlite',
+        filename: dbPath,
         driver: sqlite3.Database
     });
     // получаем список всех авто
@@ -92,7 +94,7 @@ async function getLinksFromBD() {
 }
 
 export async function removeOldPhotos(difference) {
-    if (difference.length < 5) return ' 0 '
+    if (!allBasedNamesBD.length) return ' 0 (в БД нет ссылок на фото — удаление отменено)'
     try {
         if (isLocal) difference.length = 5
 

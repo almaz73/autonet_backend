@@ -2,7 +2,7 @@ import fs from "node:fs";
 import * as os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
-export const Version = 'ver.3.610 - кеширование методов. Ускорение'
+export const Version = 'ver.3.700 - отказываемся от дубликатов одинаковых фоток для новых авто. Сэкономим память'
 
 export const isLocal = os.platform() === 'win32'
 export const devMode = false // для тестирования
