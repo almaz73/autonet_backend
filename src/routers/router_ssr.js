@@ -92,28 +92,6 @@ function findCluster(index, value) {
     return index.clusters.get(slug) || index.clusters.get(index.members.get(slug)) || null
 }
 
-// куда вести удалённую карточку: посадочная модели — ближайшая живая страница
-// с такими же авто. Модели нет или она тонкая — страница бренда.
-// Нет и бренда — null: адрес считается мусором и получает 410
-async function deletedCarTarget(rawBrand, rawModel) {
-    const brandCanonical = brandSlug(rawBrand)
-    if (!brandCanonical) return null
-
-    try {
-        const brands = await A_car.getCarCount()
-        const brand = brands.find(item => item.name && brandSlug(item.name) === brandCanonical && Number(item.count) > 0)
-        if (!brand) return null
-
-        const modelIndex = buildModelClusters(await A_car.getModelCounts(brand.name))
-        const cluster = findCluster(modelIndex, rawModel)
-        if (cluster && cluster.count >= MODEL_MIN_CARS) return `/cars/${brandCanonical}/${cluster.slug}`
-        return `/cars/${brandCanonical}`
-    } catch (error) {
-        console.error('Error resolving deleted car target:', error)
-        return null
-    }
-}
-
 // «в Казани», а не «в Казань»: города в базе стоят в именительном падеже
 const CITY_PREPOSITIONAL = {
     'Казань': 'Казани',
@@ -2139,7 +2117,11 @@ async function carsList(req, res, next) {
         brandCanonical = brandSlug(sourceBrand)
         brandDbName = brandBySlug.get(brandCanonical) || ''
         // бренда нет в каталоге — не плодим пустую страницу
-        if (!brandDbName) return redirectCars(res, req, '/cars', ['brand', 'modelId', 'model'])
+        if (!brandDbName) {
+            // старый адрес карточки /cars/<модель>/<числовой id>/: 410, а не редирект в каталог
+            if (rawModel && /^\d+$/.test(rawModel)) return sendGone(res)
+            return redirectCars(res, req, '/cars', ['brand', 'modelId', 'model'])
+        }
     }
 
     // модели бренда: кластеры нужны и для адресов, и для перелинковки
@@ -3368,11 +3350,9 @@ async function carAlone(req, res) {
 
         let carData = await A_car.getAutoByLinkId(linkId)
 
-        // авто удалено: 301 на живую посадочную модели или бренда; релевантной нет — 410,
-        // чтобы адрес уходил из индекса, а не копился редиректами в каталог
+        // авто удалено: 410 Gone, чтобы адрес ушёл из индекса, а не склеивался с посадочной
         if (!carData) {
-            const target = await deletedCarTarget(brand, model)
-            return target ? res.redirect(301, target) : sendGone(res)
+            return sendGone(res)
         }
 
         // один канонический адрес карточки: бренд и модель в нижнем регистре, как у посадочных.
