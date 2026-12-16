@@ -43,7 +43,70 @@ const CITY_OVERVIEW_ZOOM = 12
 const DEALER_MARKER_COLOR = '#E22427'
 
 const SITE_ORIGIN = 'https://xn--80aej9aped4f.xn--p1ai'
+const CARS_PER_PAGE = 14
+const CARS_PER_SECTION = Math.floor(CARS_PER_PAGE / 2)
 const NEWS_PAGE_SIZE = 15
+
+// в режиме «Все» витрина делится на два раздела: 7 новых и 7 с пробегом.
+// для одного среза типа отдаём обычную общую страницу из 14 авто
+async function loadCarsPageList(filters, {brand, models, pageNumber, autoType}) {
+    const base = {...filters}
+    delete base.autoType
+    const common = {
+        ...base,
+        ...(models ? {models} : {}),
+        ...(brand ? {brand} : {})
+    }
+    if (autoType === 'new' || autoType === 'used') {
+        const carList = await GetListService.getList({
+            ...common,
+            autoType,
+            offset: pageNumber * CARS_PER_PAGE,
+            limit: CARS_PER_PAGE
+        })
+        return {
+            carList,
+            split: null,
+            pageTotal: Math.ceil((carList.totalCount || 0) / CARS_PER_PAGE)
+        }
+    }
+    const offset = pageNumber * CARS_PER_SECTION
+    const [newList, usedList] = await Promise.all([
+        GetListService.getList({...common, autoType: 'new', offset, limit: CARS_PER_SECTION}),
+        GetListService.getList({...common, autoType: 'used', offset, limit: CARS_PER_SECTION})
+    ])
+    const newItems = newList.items || []
+    const usedItems = usedList.items || []
+    const newTotal = newList.totalCount || 0
+    const usedTotal = usedList.totalCount || 0
+    const carList = {
+        items: [...newItems, ...usedItems],
+        totalCount: newTotal + usedTotal
+    }
+    return {
+        carList,
+        split: {
+            newView: buildCarsView(newItems),
+            usedView: buildCarsView(usedItems),
+            newCount: newItems.length,
+            usedCount: usedItems.length
+        },
+        pageTotal: Math.max(
+            Math.ceil(newTotal / CARS_PER_SECTION),
+            Math.ceil(usedTotal / CARS_PER_SECTION)
+        )
+    }
+}
+
+function buildCarsSSRJson(carList, split, pageTotal) {
+    const payload = {
+        items: carList.items,
+        totalCount: carList.totalCount,
+        pageTotal
+    }
+    if (split) payload.split = {newCount: split.newCount, usedCount: split.usedCount}
+    return JSON.stringify(payload).replaceAll('<', '\\u003c')
+}
 
 // Собираем CSS из самого entry и всех чанков, которые он импортирует:
 // часть стилей Vite кладёт в чанки (например contacts), и в manifest.css entry их нет
@@ -2266,12 +2329,11 @@ async function carsList(req, res, next) {
     // витрина по умолчанию — «Цена по возрастанию»; адрес может задать обратный порядок
     if (filters.priceOrder === undefined) filters.priceOrder = 'false'
 
-    const carList = await GetListService.getList({
-        ...filters,
-        ...(cluster ? {models: cluster.models} : {}),
+    const {carList, split, pageTotal} = await loadCarsPageList(filters, {
         brand: brandFilter,
-        offset: pageNumber * 20,
-        limit: 20
+        models: cluster ? cluster.models : null,
+        pageNumber,
+        autoType: autoTypeValue
     })
 
     // тип в пути, но срез совпадает с родителем (например, новых авто ещё нет):
@@ -2311,7 +2373,7 @@ async function carsList(req, res, next) {
         + (citySlug ? `/${citySlug}` : '')
         + (autoTypeValue ? `/${autoTypeValue}` : '')
     let page = ''
-    const ssr_page_total = Math.ceil(carList.totalCount / 20)
+    const ssr_page_total = pageTotal
     // пустой срез типа авто (например, у бренда нет новых машин) — тонкая страница:
     // отдаём вес странице без типа
     if (autoTypeValue && !carList.items.length && pageNumber === 0) {
@@ -2448,10 +2510,7 @@ async function carsList(req, res, next) {
     const robots = filterQuery || isPaged || autoTypeIdentical ? 'noindex, follow' : 'index, follow'
 
     const ssr_brandSearch = brandDbName
-    const carsSSRJson = JSON.stringify({
-        items: carList.items,
-        totalCount: carList.totalCount
-    }).replaceAll('<', '\\u003c')
+    const carsSSRJson = buildCarsSSRJson(carList, split, ssr_page_total)
 
     const schemaStats = await GetListService.getListStats({
         ...filters,
@@ -2502,6 +2561,7 @@ async function carsList(req, res, next) {
         carCount,
         carList,
         carsView,
+        splitCars: split,
         carsSSRJson,
         carsSchemaJson,
         breadcrumbSchemaJson,
@@ -2599,11 +2659,8 @@ async function renderCarsLanding(res, req, landing) {
     // витрина по умолчанию — «Цена по возрастанию»; адрес может задать обратный порядок
     if (filters.priceOrder === undefined) filters.priceOrder = 'false'
 
-    const carList = await GetListService.getList({
-        ...filters,
-        offset: pageNumber * 20,
-        limit: 20
-    })
+    const autoType = filters.autoType === 'new' || filters.autoType === 'used' ? filters.autoType : ''
+    const {carList, split, pageTotal} = await loadCarsPageList(filters, {pageNumber, autoType})
 
     // порог — свойство самой посадочной, query-фильтры его не понижают
     const landingTotal = hasExtraFilters
@@ -2628,7 +2685,6 @@ async function renderCarsLanding(res, req, landing) {
     })
 
     const carView = buildCarsView(carList.items)
-    const autoType = filters.autoType === 'new' || filters.autoType === 'used' ? filters.autoType : ''
     const carCondition = autoType === 'new' ? 'новые' : 'с пробегом'
     const cityName = landing.city ? landing.city.name : ''
     const cityLabel = cityName ? ' ' + cityIn(cityName) : ''
@@ -2659,7 +2715,7 @@ async function renderCarsLanding(res, req, landing) {
     const vitrinaIntro = `${vitrinaName}: ${countText}. Цены, фото и характеристики — в каталоге Автосеть.РФ.`
 
     let page = ''
-    const ssr_page_total = Math.ceil(carList.totalCount / 20)
+    const ssr_page_total = pageTotal
     if (carList.items.length) {
         for (let i = 1; i <= ssr_page_total; i++) {
             const href = i === 1 ? path : `${path}/${i - 1}`
@@ -2698,10 +2754,7 @@ async function renderCarsLanding(res, req, landing) {
         stats: schemaStats,
     })
 
-    const carsSSRJson = JSON.stringify({
-        items: carList.items,
-        totalCount: carList.totalCount
-    }).replaceAll('<', '\\u003c')
+    const carsSSRJson = buildCarsSSRJson(carList, split, ssr_page_total)
 
     const landingJson = JSON.stringify({
         path,
@@ -2730,6 +2783,7 @@ async function renderCarsLanding(res, req, landing) {
         carCount,
         carList,
         carsView: carView,
+        splitCars: split,
         carsSSRJson,
         carsSchemaJson,
         breadcrumbSchemaJson,
@@ -2890,13 +2944,12 @@ async function carsCityBrand(req, res, next) {
     const carsjs = manifest.file
     const cssFiles = collectCss(manifest_links, 'cars/index.html')
 
-    const carList = await GetListService.getList({
-        ...filters,
+    const {carList, split, pageTotal} = await loadCarsPageList(filters, {
         brand: brandDbName,
-        offset: pageNumber * 20,
-        limit: 20
+        pageNumber,
+        autoType: autoTypeValue
     })
-    const ssr_page_total = Math.ceil(carList.totalCount / 20)
+    const ssr_page_total = pageTotal
     // пустой срез типа отдаёт вес странице без типа
     if (autoTypeValue && !carList.items.length && pageNumber === 0) {
         return redirectCars(res, req, parentFirstPagePath, [...dropKeys, 'autoType'])
@@ -3004,10 +3057,7 @@ async function carsCityBrand(req, res, next) {
         exactPath: canonicalPath,
         stats: schemaStats,
     })
-    const carsSSRJson = JSON.stringify({
-        items: carList.items,
-        totalCount: carList.totalCount
-    }).replaceAll('<', '\\u003c')
+    const carsSSRJson = buildCarsSSRJson(carList, split, ssr_page_total)
 
     const filterQuery = CARS_FILTER_KEYS.some(key =>
         !['brand', 'city', 'autoType'].includes(key)
@@ -3025,6 +3075,7 @@ async function carsCityBrand(req, res, next) {
         carCount: allBrands.slice(0, 20).map(el => ({...el, latBrand: brandSlug(el.name)})),
         carList,
         carsView: buildCarsView(carList.items),
+        splitCars: split,
         carsSSRJson,
         carsSchemaJson,
         breadcrumbSchemaJson,
