@@ -32,6 +32,7 @@ import {
     PRICE_BY_SLUG
 } from '../shared/filterLandings.js';
 import GetListService from "../API/GetListService.js";
+import {resetCitiesCache} from "./router_buyout.js";
 import {sendGone} from '../shared/gonePage.js'
 // import {seoRedirects} from "./htaccess_middleware.js"
 
@@ -1811,7 +1812,7 @@ function withPageCache(handler) {
     }
 }
 
-// каталог обновился: сбрасываем и HTML, и агрегаты, из которых он собран
+// каталог обновился: сбрасываем HTML, агрегаты и производные справочники
 export function resetSsrCaches() {
     pageHtmlCache.clear()
     pageCacheBytes = 0
@@ -1821,6 +1822,7 @@ export function resetSsrCaches() {
     landingLinkDataAt = 0
     A_car.resetAggregateCache()
     GetListService.resetResultCache()
+    resetCitiesCache()
 }
 
 async function indexPage(req, res) {

@@ -7,22 +7,27 @@ const link = 'https://live.autonet.pro/api/'
 // const link = 'http://r1.dev.autonet.pro/api/'
 
 
-// города берём из a_car.prop_city; список меняется вместе с импортом авто,
-// поэтому за сутки запрашиваем его из БД один раз
-let citiesCache = {date: '', items: null}
+// города берём из a_car.prop_city; справочник сбрасывается событием публикации БД
+// вместе с остальными кэшами, а суточный TTL остаётся запасным вариантом
+const CITIES_CACHE_TTL = 24 * 60 * 60 * 1000
+let citiesCache = {at: 0, items: null}
 let citiesPending = null
+let citiesGeneration = 0
 
-function todayKey() {
-    const now = new Date()
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+export function resetCitiesCache() {
+    citiesGeneration++
+    citiesCache = {at: 0, items: null}
+    citiesPending = null
 }
 
 async function getCitiesFromDb() {
-    const today = todayKey()
-    if (citiesCache.date === today && citiesCache.items) return citiesCache.items
+    if (citiesCache.items && Date.now() - citiesCache.at < CITIES_CACHE_TTL) {
+        return citiesCache.items
+    }
 
     if (!citiesPending) {
-        citiesPending = A_car.getCitiesFromACar()
+        const generation = citiesGeneration
+        const pending = A_car.getCitiesFromACar()
             .then((rows) => {
                 const cities = [...new Set(rows.map((city) => String(city).trim()).filter(Boolean))]
                     .sort((a, b) => a.localeCompare(b, 'ru'))
@@ -31,12 +36,14 @@ async function getCitiesFromDb() {
 
                 // «Россия» — вариант «все города», всегда первым пунктом
                 const items = cities.includes('Россия') ? cities : ['Россия', ...cities]
-                citiesCache = {date: today, items}
+                // запрос мог стартовать до публикации БД — не затираем сброшенный кэш старыми данными
+                if (generation === citiesGeneration) citiesCache = {at: Date.now(), items}
                 return items
             })
             .finally(() => {
-                citiesPending = null
+                if (citiesPending === pending) citiesPending = null
             })
+        citiesPending = pending
     }
 
     return citiesPending
