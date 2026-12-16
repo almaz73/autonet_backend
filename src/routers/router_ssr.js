@@ -1741,7 +1741,16 @@ export function resetSsrCaches() {
 }
 
 async function indexPage(req, res) {
-    // страницы «новых поступлений» (?new=N) кэшируются отдельно
+    const fullUrl = new URL(req.url, `http://${req.headers.host}`);
+    // старые страницы пагинации «новых поступлений» ?new=N сворачиваем на главную:
+    // новые авто индексируются через карточки, /cars/new и sitemap
+    if (fullUrl.searchParams.has('new')) {
+        fullUrl.searchParams.delete('new')
+        const restQuery = fullUrl.searchParams.toString()
+        return res.redirect(301, '/' + (restQuery ? `?${restQuery}` : ''))
+    }
+    // любой оставшийся query на главной — дубль, индексируем только чистый /
+    const hasQuery = [...fullUrl.searchParams.keys()].length > 0
     const cacheKey = req.originalUrl
     const cachedHome = req.cacheBypass ? null : getCachedPage(cacheKey)
     if (cachedHome) {
@@ -1773,24 +1782,9 @@ async function indexPage(req, res) {
     }
     const carCount = brandLists.all
 
-    let page = ''
-    const fullUrl = new URL(req.url, `http://${req.headers.host}`);
-    let numberPage = parseInt(fullUrl.search.split('=')[1])
-    let startPage = null
-
-    if (!isNaN(numberPage) && numberPage > 0) startPage = numberPage
-
-    let {items: carList, totalPages} = await A_car.getLatestCarArrivials(startPage) || [] // на главной список новых авто для краулеров
+    const latest = await A_car.getLatestCarArrivials()
+    let carList = latest?.items || []
     // let carList = await GetListService.getSpecials() || []
-    if (!carList) carList = []
-
-
-    if (totalPages) {
-        for (let i = 1; i <= totalPages; i++) {
-            if(i===1) page += `<a href="/">${i}</a><span> | </span>`;
-            else page += `<a href="/?new=${i}">${i}</a><span> | </span>`;
-        }
-    }
 
     if (carList) {
         carList.forEach(el => {
@@ -1841,12 +1835,11 @@ async function indexPage(req, res) {
         carList,
         mainReviews,
         cityLinks,
-        page,
         title,
         description,
         keywords,
-        // страницы «новых поступлений» ?new=N — дубли главной, в индекс отдаём только первую
-        robots: startPage ? 'noindex, follow' : 'index, follow'
+        // прочие query на главной — дубли, индексируем только чистый /
+        robots: hasQuery ? 'noindex, follow' : 'index, follow'
     }, (error, html) => {
         if (error) {
             console.error('Error rendering index page:', error)

@@ -20,7 +20,7 @@ Disallow: /sitemap2.xml
 Disallow: /newLinks.txt
 
 # рекламные, трекинг- и фильтровые параметры не создают новых страниц (учитывает Яндекс)
-Clean-param: utm_source&utm_medium&utm_campaign&utm_term&utm_content&yclid&gclid&fbclid&from&pm_source&pm_block&pm_position&external-test-ids&brand&modelId&city&color&gearboxType&engineType&bodyType&wheelType&driveType&engineCapacity&yearReleasedFrom&yearReleasedTo&priceFrom&priceTo&milleageFrom&milleageTo&priceOrder
+Clean-param: utm_source&utm_medium&utm_campaign&utm_term&utm_content&yclid&gclid&fbclid&from&pm_source&pm_block&pm_position&external-test-ids&brand&modelId&city&color&gearboxType&engineType&bodyType&wheelType&driveType&engineCapacity&yearReleasedFrom&yearReleasedTo&priceFrom&priceTo&milleageFrom&milleageTo&priceOrder&new
 
 Sitemap: https://xn--80aej9aped4f.xn--p1ai/sitemap.xml
 Sitemap: https://xn--80aej9aped4f.xn--p1ai/sitemap-blog.xml
