@@ -17,6 +17,49 @@ const latestArrivalsCache = new Map()
 const pendingAggregates = new Map()
 let aggregateGeneration = 0
 
+// справочники фильтров меняются только при публикации базы:
+// живут до сброса resetAggregateCache, сутки — запасной TTL
+const DICTIONARY_CACHE_TTL = 24 * 60 * 60 * 1000
+const dictionaryCache = new Map()
+const pendingDictionaries = new Map()
+
+function normalizeDictionaryAutoType(autoType) {
+    return autoType === 'new' || autoType === 'used' ? autoType : ''
+}
+
+function cloneDictionary(value) {
+    if (Array.isArray(value)) return value.map(item => ({...item}))
+    return value && typeof value === 'object' ? {...value} : value
+}
+
+async function getCachedDictionary(name, autoType, loader) {
+    const key = `${name}|${normalizeDictionaryAutoType(autoType)}`
+    const cached = dictionaryCache.get(key)
+    if (cached && Date.now() - cached.at < DICTIONARY_CACHE_TTL) {
+        return cloneDictionary(cached.value)
+    }
+
+    let pending = pendingDictionaries.get(key)
+    if (!pending) {
+        const generation = aggregateGeneration
+        pending = Promise.resolve()
+            .then(loader)
+            .then(value => {
+                const empty = Array.isArray(value) && !value.length
+                if (generation === aggregateGeneration && !empty) {
+                    dictionaryCache.set(key, {at: Date.now(), value})
+                }
+                return value
+            })
+            .finally(() => {
+                if (pendingDictionaries.get(key) === pending) pendingDictionaries.delete(key)
+            })
+        pendingDictionaries.set(key, pending)
+    }
+
+    return cloneDictionary(await pending)
+}
+
 function loadAggregateOnce(key, loader) {
     const pending = pendingAggregates.get(key)
     if (pending) return pending
@@ -363,6 +406,8 @@ class CityListService {
         catalogStatsCache = {at: 0, data: null}
         latestArrivalsCache.clear()
         pendingAggregates.clear()
+        dictionaryCache.clear()
+        pendingDictionaries.clear()
     }
 
     // какие записи каталога ещё существуют: в списке сравнения могут быть удалённые авто
@@ -689,170 +734,184 @@ class CityListService {
     }
 
     async getGearboxTypes(autoType) {
-        const db = global.db
-        try {
-            // Query the a_car table for distinct transmission types
-            // language=SQLite
-            const gearboxResults = await db.all(`
-                SELECT DISTINCT prop_transmission_type
-                FROM a_car
-                WHERE prop_transmission_type IS NOT NULL
-                  AND prop_transmission_type != ''${autoTypeSql(autoType)}
+        return getCachedDictionary('gearbox', autoType, async () => {
+            const db = global.db
+            try {
+                // Query the a_car table for distinct transmission types
+                // language=SQLite
+                const gearboxResults = await db.all(`
+                    SELECT DISTINCT prop_transmission_type
+                    FROM a_car
+                    WHERE prop_transmission_type IS NOT NULL
+                      AND prop_transmission_type != ''${autoTypeSql(autoType)}
 --                 ORDER BY prop_transmission_type ASC
-            `);
+                `);
 
-            // Format the results as {value, title} where value is the index and title is the content
-            return gearboxResults.map((result, index) => ({
-                value: index,
-                title: result.prop_transmission_type
-            }));
-        } catch (error) {
-            console.error('Error retrieving gearbox types from a_car table:', error.message);
-            throw error;
-        }
+                // Format the results as {value, title} where value is the index and title is the content
+                return gearboxResults.map((result, index) => ({
+                    value: index,
+                    title: result.prop_transmission_type
+                }));
+            } catch (error) {
+                console.error('Error retrieving gearbox types from a_car table:', error.message);
+                throw error;
+            }
+        })
     }
 
     async getEngineTypes(autoType) {
-        const db = global.db
-        try {
-            // Query the a_car table for distinct engine types
-            // language=SQLite
-            const engineResults = await db.all(`
-                SELECT DISTINCT prop_engine_type
-                FROM a_car
-                WHERE prop_engine_type IS NOT NULL
-                  AND prop_engine_type != ''${autoTypeSql(autoType)}
+        return getCachedDictionary('engine', autoType, async () => {
+            const db = global.db
+            try {
+                // Query the a_car table for distinct engine types
+                // language=SQLite
+                const engineResults = await db.all(`
+                    SELECT DISTINCT prop_engine_type
+                    FROM a_car
+                    WHERE prop_engine_type IS NOT NULL
+                      AND prop_engine_type != ''${autoTypeSql(autoType)}
 --                 ORDER BY prop_engine_type ASC
-            `);
+                `);
 
-            // Format the results as {value, title} where value is the index and title is the content
-            return engineResults.map((result, index) => ({
-                value: index,
-                title: result.prop_engine_type
-            }));
-        } catch (error) {
-            console.error('Error retrieving engine types from a_car table:', error.message);
-            throw error;
-        }
+                // Format the results as {value, title} where value is the index and title is the content
+                return engineResults.map((result, index) => ({
+                    value: index,
+                    title: result.prop_engine_type
+                }));
+            } catch (error) {
+                console.error('Error retrieving engine types from a_car table:', error.message);
+                throw error;
+            }
+        })
     }
 
     async getDriveTypes(autoType) {
-        const db = global.db
-        try {
-            // Query the a_car table for distinct engine types
-            // language=SQLite
-            const engineResults = await db.all(`
-                SELECT DISTINCT prop_drive
-                FROM a_car
-                WHERE prop_drive IS NOT NULL
-                  AND prop_drive != ''${autoTypeSql(autoType)}
+        return getCachedDictionary('drive', autoType, async () => {
+            const db = global.db
+            try {
+                // Query the a_car table for distinct engine types
+                // language=SQLite
+                const engineResults = await db.all(`
+                    SELECT DISTINCT prop_drive
+                    FROM a_car
+                    WHERE prop_drive IS NOT NULL
+                      AND prop_drive != ''${autoTypeSql(autoType)}
 --                 ORDER BY prop_drive ASC
-            `);
+                `);
 
-            // Format the results as {value, title} where value is the index and title is the content
-            return engineResults.map((result, index) => ({
-                value: index,
-                title: result.prop_drive
-            }));
-        } catch (error) {
-            console.error('Error retrieving engine types from a_car table:', error.message);
-            throw error;
-        }
+                // Format the results as {value, title} where value is the index and title is the content
+                return engineResults.map((result, index) => ({
+                    value: index,
+                    title: result.prop_drive
+                }));
+            } catch (error) {
+                console.error('Error retrieving engine types from a_car table:', error.message);
+                throw error;
+            }
+        })
     }
 
     async getWheelTypes(autoType) {
-        const db = global.db
-        try {
-            // Query the a_car table for distinct engine types
-            // language=SQLite
-            const engineResults = await db.all(`
-                SELECT DISTINCT prop_steering_wheel
-                FROM a_car
-                WHERE prop_steering_wheel IS NOT NULL
-                  AND prop_steering_wheel != ''${autoTypeSql(autoType)}
+        return getCachedDictionary('wheel', autoType, async () => {
+            const db = global.db
+            try {
+                // Query the a_car table for distinct engine types
+                // language=SQLite
+                const engineResults = await db.all(`
+                    SELECT DISTINCT prop_steering_wheel
+                    FROM a_car
+                    WHERE prop_steering_wheel IS NOT NULL
+                      AND prop_steering_wheel != ''${autoTypeSql(autoType)}
 --                 ORDER BY prop_steering_wheel ASC
-            `);
+                `);
 
-            // Format the results as {value, title} where value is the index and title is the content
-            return engineResults.map((result, index) => ({
-                value: index,
-                title: result.prop_steering_wheel
-            }));
-        } catch (error) {
-            console.error('Error retrieving engine types from a_car table:', error.message);
-            throw error;
-        }
+                // Format the results as {value, title} where value is the index and title is the content
+                return engineResults.map((result, index) => ({
+                    value: index,
+                    title: result.prop_steering_wheel
+                }));
+            } catch (error) {
+                console.error('Error retrieving engine types from a_car table:', error.message);
+                throw error;
+            }
+        })
     }
 
     async getBodyTypes(autoType) {
-        const db = global.db
-        try {
-            // Query the a_car table for distinct engine types
-            // language=SQLite
-            const engineResults = await db.all(`
-                SELECT DISTINCT prop_body_type
-                FROM a_car
-                WHERE prop_body_type IS NOT NULL
-                  AND prop_body_type != ''${autoTypeSql(autoType)}
+        return getCachedDictionary('body', autoType, async () => {
+            const db = global.db
+            try {
+                // Query the a_car table for distinct engine types
+                // language=SQLite
+                const engineResults = await db.all(`
+                    SELECT DISTINCT prop_body_type
+                    FROM a_car
+                    WHERE prop_body_type IS NOT NULL
+                      AND prop_body_type != ''${autoTypeSql(autoType)}
 --                 ORDER BY prop_body_type ASC
-            `);
+                `);
 
-            // Format the results as {value, title} where value is the index and title is the content
-            return engineResults.map((result, index) => ({
-                value: index,
-                title: result.prop_body_type
-            }));
-        } catch (error) {
-            console.error('Error retrieving engine types from a_car table:', error.message);
-            throw error;
-        }
+                // Format the results as {value, title} where value is the index and title is the content
+                return engineResults.map((result, index) => ({
+                    value: index,
+                    title: result.prop_body_type
+                }));
+            } catch (error) {
+                console.error('Error retrieving engine types from a_car table:', error.message);
+                throw error;
+            }
+        })
     }
 
     async getColorList(autoType) {
-        const db = global.db
-        try {
-            // Query the a_car table for distinct engine types
-            // language=SQLite
-            const engineResults = await db.all(`
-                SELECT DISTINCT prop_color
-                FROM a_car
-                WHERE prop_color IS NOT NULL
-                  AND prop_color != ''${autoTypeSql(autoType)}
+        return getCachedDictionary('color', autoType, async () => {
+            const db = global.db
+            try {
+                // Query the a_car table for distinct engine types
+                // language=SQLite
+                const engineResults = await db.all(`
+                    SELECT DISTINCT prop_color
+                    FROM a_car
+                    WHERE prop_color IS NOT NULL
+                      AND prop_color != ''${autoTypeSql(autoType)}
 --                 ORDER BY prop_color ASC
-            `);
+                `);
 
-            // Format the results as {value, title} where value is the index and title is the content
-            return engineResults.map((result, index) => ({
-                value: index,
-                title: result.prop_color
-            }));
-        } catch (error) {
-            console.error('Error retrieving engine types from a_car table:', error.message);
-            throw error;
-        }
+                // Format the results as {value, title} where value is the index and title is the content
+                return engineResults.map((result, index) => ({
+                    value: index,
+                    title: result.prop_color
+                }));
+            } catch (error) {
+                console.error('Error retrieving engine types from a_car table:', error.message);
+                throw error;
+            }
+        })
     }
 
     async getYearGap() {
-        const db = global.db
-        try {
-            // Query the a_car table for min and max years
-            // language=SQLite
-            const result = await db.get(`
-                SELECT MIN(prop_year) as fromYear,
-                       MAX(prop_year) as toYear
-                FROM a_car
-                WHERE prop_year IS NOT NULL
-            `);
+        return getCachedDictionary('yearGap', '', async () => {
+            const db = global.db
+            try {
+                // Query the a_car table for min and max years
+                // language=SQLite
+                const result = await db.get(`
+                    SELECT MIN(prop_year) as fromYear,
+                           MAX(prop_year) as toYear
+                    FROM a_car
+                    WHERE prop_year IS NOT NULL
+                `);
 
-            if (!result) return {from: "2000", to: "2026"};
+                if (!result) return {from: "2000", to: "2026"};
 
 
-            // Return the result in the requested format
-            return {from: result.fromYear, to: result.toYear}
-        } catch (error) {
-            console.error('Error retrieving year gap from a_car table:', error.message);
-            throw error;
-        }
+                // Return the result in the requested format
+                return {from: result.fromYear, to: result.toYear}
+            } catch (error) {
+                console.error('Error retrieving year gap from a_car table:', error.message);
+                throw error;
+            }
+        })
     }
 
     async checkDuplicateVINs() {
