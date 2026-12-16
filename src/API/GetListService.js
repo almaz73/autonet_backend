@@ -6,6 +6,8 @@ import {NON_PASSENGER_BODY_TYPES} from '../shared/bodyTypes.js'
 const RESULT_CACHE_TTL = 60 * 1000
 const RESULT_CACHE_LIMIT = 200
 const resultCache = new Map()
+const pendingResults = new Map()
+let cacheGeneration = 0
 
 function resultKey(prefix, payload = {}) {
     const entries = Object.entries(payload)
@@ -37,6 +39,28 @@ function setCachedResult(key, value) {
         resultCache.delete(resultCache.keys().next().value)
     }
     resultCache.set(key, {at: Date.now(), value})
+}
+
+// одинаковые одновременные запросы с одним ключом выполняют SQL один раз:
+// остальные ждут тот же промис и получают готовый результат или ту же ошибку
+async function getOrLoadResult(key, loader) {
+    const cached = getCachedResult(key)
+    if (cached !== undefined) return cached
+    const pending = pendingResults.get(key)
+    if (pending) return pending
+
+    const generation = cacheGeneration
+    const promise = Promise.resolve()
+        .then(loader)
+        .then(result => {
+            if (generation === cacheGeneration) setCachedResult(key, result)
+            return result
+        })
+        .finally(() => {
+            if (pendingResults.get(key) === promise) pendingResults.delete(key)
+        })
+    pendingResults.set(key, promise)
+    return promise
 }
 
 class GetListService {
@@ -162,70 +186,64 @@ class GetListService {
     // только счётчик: без выборки карточек, картинок и JSON — для «N предложений» на главной
     async getListCount(filter = {}) {
         const key = resultKey('count', filter)
-        const cached = getCachedResult(key)
-        if (cached !== undefined) return cached
-        const db = global.db;
-        try {
-            const {whereConditions, params} = this.buildWhere(filter)
+        return getOrLoadResult(key, async () => {
+            const db = global.db;
+            try {
+                const {whereConditions, params} = this.buildWhere(filter)
 
-            // language=SQLite
-            let countQuery = 'SELECT COUNT(*) as totalCount FROM a_car ac';
-            if (whereConditions.length > 0) {
-                countQuery += ' WHERE ' + whereConditions.join(' AND ');
+                // language=SQLite
+                let countQuery = 'SELECT COUNT(*) as totalCount FROM a_car ac';
+                if (whereConditions.length > 0) {
+                    countQuery += ' WHERE ' + whereConditions.join(' AND ');
+                }
+
+                const countResult = await db.get(countQuery, params);
+                return {totalCount: Number(countResult.totalCount) || 0};
+            } catch (error) {
+                console.error('Error retrieving car list count:', error.message);
+                throw error;
             }
-
-            const countResult = await db.get(countQuery, params);
-            const result = {totalCount: Number(countResult.totalCount) || 0};
-            setCachedResult(key, result)
-            return result;
-        } catch (error) {
-            console.error('Error retrieving car list count:', error.message);
-            throw error;
-        }
+        })
     }
 
     // диапазон цен и число предложений по тем же фильтрам, что у getList:
     // нужно для AggregateOffer в разметке листинга
     async getListStats(filter = {}) {
         const key = resultKey('stats', filter)
-        const cached = getCachedResult(key)
-        if (cached !== undefined) return cached
-        const db = global.db;
-        try {
-            const {whereConditions, params} = this.buildWhere(filter)
+        return getOrLoadResult(key, async () => {
+            const db = global.db;
+            try {
+                const {whereConditions, params} = this.buildWhere(filter)
 
-            // language=SQLite
-            let query = `SELECT COUNT(*) as totalCount,
-                                MIN(CASE WHEN ac.price > 0 THEN ac.price END) as lowPrice,
-                                MAX(CASE WHEN ac.price > 0 THEN ac.price END) as highPrice
-                         FROM a_car ac`;
-            if (whereConditions.length > 0) {
-                query += ' WHERE ' + whereConditions.join(' AND ');
+                // language=SQLite
+                let query = `SELECT COUNT(*) as totalCount,
+                                    MIN(CASE WHEN ac.price > 0 THEN ac.price END) as lowPrice,
+                                    MAX(CASE WHEN ac.price > 0 THEN ac.price END) as highPrice
+                             FROM a_car ac`;
+                if (whereConditions.length > 0) {
+                    query += ' WHERE ' + whereConditions.join(' AND ');
+                }
+
+                const row = await db.get(query, params);
+                return {
+                    totalCount: Number(row.totalCount) || 0,
+                    lowPrice: Number(row.lowPrice) || 0,
+                    highPrice: Number(row.highPrice) || 0,
+                };
+            } catch (error) {
+                console.error('Error retrieving car list stats:', error.message);
+                throw error;
             }
-
-            const row = await db.get(query, params);
-            const result = {
-                totalCount: Number(row.totalCount) || 0,
-                lowPrice: Number(row.lowPrice) || 0,
-                highPrice: Number(row.highPrice) || 0,
-            };
-            setCachedResult(key, result)
-            return result;
-        } catch (error) {
-            console.error('Error retrieving car list stats:', error.message);
-            throw error;
-        }
+        })
     }
 
     async getList(filter) {
         const limit = filter.limit || 10; // Default limit
         const offset = filter.offset || 0; // Default offset
         const key = resultKey('list', {...filter, limit, offset})
-        const cached = getCachedResult(key)
-        if (cached !== undefined) return cached
-
-        const db = global.db;
-        try {
+        return getOrLoadResult(key, async () => {
+            const db = global.db;
+            try {
             //  language=SQLite
             let baseQuery = `
                 SELECT ac.id,
@@ -327,20 +345,19 @@ class GetListService {
                 items,
                 totalCount
             };
-            setCachedResult(key, result)
             return result;
-        } catch (error) {
-            console.error('Error retrieving car list with pagination:', error.message);
-            throw error;
-        }
+            } catch (error) {
+                console.error('Error retrieving car list with pagination:', error.message);
+                throw error;
+            }
+        })
     }
 
     async getSpecials(city) {
         const key = resultKey('specials', {city})
-        const cached = getCachedResult(key)
-        if (cached !== undefined) return cached
-        const db = global.db
-        try {
+        return getOrLoadResult(key, async () => {
+            const db = global.db
+            try {
             const bodyPlaceholders = NON_PASSENGER_BODY_TYPES.map(() => '?').join(', ')
             // нелегковые не исключаем, а ставим после легковых: они попадут в выдачу,
             // только если легковых предложений не хватило
@@ -426,16 +443,18 @@ class GetListService {
             }
 
             const result = uniqueResults.slice(0, 5);
-            setCachedResult(key, result)
             return result;
-        } catch (error) {
-            console.error('Error retrieving special cars from a_car table:', error.message);
-            throw error;
-        }
+            } catch (error) {
+                console.error('Error retrieving special cars from a_car table:', error.message);
+                throw error;
+            }
+        })
     }
 
     resetResultCache() {
+        cacheGeneration++
         resultCache.clear()
+        pendingResults.clear()
     }
 }
 

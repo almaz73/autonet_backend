@@ -14,6 +14,29 @@ const AGGREGATE_CACHE_TTL = 60 * 1000
 let carCountCache = {at: 0, data: null}
 let catalogStatsCache = {at: 0, data: null}
 const latestArrivalsCache = new Map()
+const pendingAggregates = new Map()
+let aggregateGeneration = 0
+
+function loadAggregateOnce(key, loader) {
+    const pending = pendingAggregates.get(key)
+    if (pending) return pending
+    const promise = Promise.resolve().then(loader)
+    pendingAggregates.set(key, promise)
+    const clear = () => {
+        if (pendingAggregates.get(key) === promise) pendingAggregates.delete(key)
+    }
+    promise.then(clear, clear)
+    return promise
+}
+
+function cloneLatestArrivals(value) {
+    if (!value) return value
+    if (Array.isArray(value)) return value.map(el => ({...el, images: [...(el.images || [])]}))
+    return {
+        items: value.items.map(el => ({...el, images: [...(el.images || [])]})),
+        totalPages: value.totalPages
+    }
+}
 
 // срез каталога для словарей комбобоксов: пусто — все авто, new/used — только свой тип
 function autoTypeSql(autoType) {
@@ -114,20 +137,20 @@ class CityListService {
         const cacheKey = `${startPage ?? ''}|${city ?? ''}`
         const cached = latestArrivalsCache.get(cacheKey)
         if (cached && Date.now() - cached.at < AGGREGATE_CACHE_TTL) {
-            const value = cached.value
-            if (!value) return value
-            if (Array.isArray(value)) return value.map(el => ({...el, images: [...(el.images || [])]}))
-            return {
-                items: value.items.map(el => ({...el, images: [...(el.images || [])]})),
-                totalPages: value.totalPages
+            return cloneLatestArrivals(cached.value)
+        }
+        const generation = aggregateGeneration
+        const value = await loadAggregateOnce(
+            `latest|${cacheKey}`,
+            () => this._buildLatestCarArrivials(startPage, city)
+        )
+        if (generation === aggregateGeneration) {
+            if (latestArrivalsCache.size >= 100) {
+                latestArrivalsCache.delete(latestArrivalsCache.keys().next().value)
             }
+            latestArrivalsCache.set(cacheKey, {at: Date.now(), value})
         }
-        const value = await this._buildLatestCarArrivials(startPage, city)
-        if (latestArrivalsCache.size >= 100) {
-            latestArrivalsCache.delete(latestArrivalsCache.keys().next().value)
-        }
-        latestArrivalsCache.set(cacheKey, {at: Date.now(), value})
-        return value
+        return cloneLatestArrivals(value)
     }
 
     async _buildLatestCarArrivials(startPage, city) {
@@ -258,8 +281,10 @@ class CityListService {
             return carCountCache.data.map(row => ({...row}))
         }
 
-        const db = global.db
-        try {
+        const generation = aggregateGeneration
+        const carCounts = await loadAggregateOnce('carCount', async () => {
+            const db = global.db
+            try {
             // Два простых прохода вместо join секции × машины: старый
             // ON UPPER(sec.brand)=UPPER(ac.prop_brand) на большом a_section
             // растягивал страницы каталога на десятки секунд
@@ -317,22 +342,27 @@ class CityListService {
                 })
             }
 
-            results = results.sort((a, b) => b.count - a.count)
+            return results.sort((a, b) => b.count - a.count)
+            } catch (error) {
+                console.error('Error retrieving car count by brand from a_car and a_section tables:', error.message);
+                throw error;
+            }
+        })
 
-            carCountCache = {at: Date.now(), data: results}
-            return results.map(row => ({...row}));
-        } catch (error) {
-            console.error('Error retrieving car count by brand from a_car and a_section tables:', error.message);
-            throw error;
+        if (generation === aggregateGeneration) {
+            carCountCache = {at: Date.now(), data: carCounts}
         }
+        return carCounts.map(row => ({...row}));
     }
 
     // после публикации новой базы агрегаты надо пересчитать, иначе страницы
     // соберутся со старыми цифрами из короткого кэша
     resetAggregateCache() {
+        aggregateGeneration++
         carCountCache = {at: 0, data: null}
         catalogStatsCache = {at: 0, data: null}
         latestArrivalsCache.clear()
+        pendingAggregates.clear()
     }
 
     // какие записи каталога ещё существуют: в списке сравнения могут быть удалённые авто
@@ -359,22 +389,28 @@ class CityListService {
             return {...catalogStatsCache.data}
         }
 
-        const db = global.db
-        try {
-            // language=SQLite
-            const stats = await db.get(`
-                SELECT COUNT(*)                  as count,
-                       COUNT(DISTINCT prop_brand) as brands,
-                       COUNT(DISTINCT prop_city)  as cities,
-                       MIN(CASE WHEN price > 0 THEN price END) as priceFrom,
-                       MAX(CASE WHEN price > 0 THEN price END) as priceTo
-                FROM a_car`)
+        const generation = aggregateGeneration
+        const stats = await loadAggregateOnce('catalogStats', async () => {
+            const db = global.db
+            try {
+                // language=SQLite
+                return await db.get(`
+                    SELECT COUNT(*)                  as count,
+                           COUNT(DISTINCT prop_brand) as brands,
+                           COUNT(DISTINCT prop_city)  as cities,
+                           MIN(CASE WHEN price > 0 THEN price END) as priceFrom,
+                           MAX(CASE WHEN price > 0 THEN price END) as priceTo
+                    FROM a_car`)
+            } catch (error) {
+                console.error('Error retrieving catalog stats:', error.message);
+                throw error
+            }
+        })
+
+        if (generation === aggregateGeneration) {
             catalogStatsCache = {at: Date.now(), data: stats}
-            return {...stats}
-        } catch (error) {
-            console.error('Error retrieving catalog stats:', error.message);
-            throw error
         }
+        return {...stats}
     }
 
     // модели бренда с количеством и диапазоном цен/годов — для посадочных страниц моделей
