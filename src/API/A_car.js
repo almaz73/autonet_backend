@@ -22,6 +22,12 @@ let aggregateGeneration = 0
 const DICTIONARY_CACHE_TTL = 24 * 60 * 60 * 1000
 const dictionaryCache = new Map()
 const pendingDictionaries = new Map()
+const dictionaryCacheStats = {hits: 0, misses: 0, evictions: 0}
+const aggregateCacheStats = {
+    carCount: {hits: 0, misses: 0, evictions: 0},
+    catalogStats: {hits: 0, misses: 0, evictions: 0},
+    latestArrivals: {hits: 0, misses: 0, evictions: 0},
+}
 
 function normalizeDictionaryAutoType(autoType) {
     return autoType === 'new' || autoType === 'used' ? autoType : ''
@@ -36,8 +42,10 @@ async function getCachedDictionary(name, autoType, loader) {
     const key = `${name}|${normalizeDictionaryAutoType(autoType)}`
     const cached = dictionaryCache.get(key)
     if (cached && Date.now() - cached.at < DICTIONARY_CACHE_TTL) {
+        dictionaryCacheStats.hits++
         return cloneDictionary(cached.value)
     }
+    dictionaryCacheStats.misses++
 
     let pending = pendingDictionaries.get(key)
     if (!pending) {
@@ -180,8 +188,10 @@ class CityListService {
         const cacheKey = `${startPage ?? ''}|${city ?? ''}`
         const cached = latestArrivalsCache.get(cacheKey)
         if (cached && Date.now() - cached.at < AGGREGATE_CACHE_TTL) {
+            aggregateCacheStats.latestArrivals.hits++
             return cloneLatestArrivals(cached.value)
         }
+        aggregateCacheStats.latestArrivals.misses++
         const generation = aggregateGeneration
         const value = await loadAggregateOnce(
             `latest|${cacheKey}`,
@@ -190,6 +200,7 @@ class CityListService {
         if (generation === aggregateGeneration) {
             if (latestArrivalsCache.size >= 100) {
                 latestArrivalsCache.delete(latestArrivalsCache.keys().next().value)
+                aggregateCacheStats.latestArrivals.evictions++
             }
             latestArrivalsCache.set(cacheKey, {at: Date.now(), value})
         }
@@ -321,8 +332,10 @@ class CityListService {
 
     async getCarCount() {
         if (carCountCache.data && Date.now() - carCountCache.at < AGGREGATE_CACHE_TTL) {
+            aggregateCacheStats.carCount.hits++
             return carCountCache.data.map(row => ({...row}))
         }
+        aggregateCacheStats.carCount.misses++
 
         const generation = aggregateGeneration
         const carCounts = await loadAggregateOnce('carCount', async () => {
@@ -398,6 +411,17 @@ class CityListService {
         return carCounts.map(row => ({...row}));
     }
 
+    getCacheStats() {
+        return {
+            aggregates: {
+                carCount: {...aggregateCacheStats.carCount, entries: carCountCache.data ? 1 : 0},
+                catalogStats: {...aggregateCacheStats.catalogStats, entries: catalogStatsCache.data ? 1 : 0},
+                latestArrivals: {...aggregateCacheStats.latestArrivals, entries: latestArrivalsCache.size},
+            },
+            dictionaries: {...dictionaryCacheStats, entries: dictionaryCache.size},
+        }
+    }
+
     // после публикации новой базы агрегаты надо пересчитать, иначе страницы
     // соберутся со старыми цифрами из короткого кэша
     resetAggregateCache() {
@@ -408,6 +432,14 @@ class CityListService {
         pendingAggregates.clear()
         dictionaryCache.clear()
         pendingDictionaries.clear()
+        for (const stats of Object.values(aggregateCacheStats)) {
+            stats.hits = 0
+            stats.misses = 0
+            stats.evictions = 0
+        }
+        dictionaryCacheStats.hits = 0
+        dictionaryCacheStats.misses = 0
+        dictionaryCacheStats.evictions = 0
     }
 
     // какие записи каталога ещё существуют: в списке сравнения могут быть удалённые авто
@@ -431,8 +463,10 @@ class CityListService {
     // считаем всю таблицу — это ровно тот список, что отдаёт /api/getList без фильтров
     async getCatalogStats() {
         if (catalogStatsCache.data && Date.now() - catalogStatsCache.at < AGGREGATE_CACHE_TTL) {
+            aggregateCacheStats.catalogStats.hits++
             return {...catalogStatsCache.data}
         }
+        aggregateCacheStats.catalogStats.misses++
 
         const generation = aggregateGeneration
         const stats = await loadAggregateOnce('catalogStats', async () => {

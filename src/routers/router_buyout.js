@@ -13,17 +13,27 @@ const CITIES_CACHE_TTL = 24 * 60 * 60 * 1000
 let citiesCache = {at: 0, items: null}
 let citiesPending = null
 let citiesGeneration = 0
+const citiesCacheStats = {hits: 0, misses: 0, evictions: 0}
+
+export function getCitiesCacheStats() {
+    return {...citiesCacheStats, entries: citiesCache.items ? 1 : 0}
+}
 
 export function resetCitiesCache() {
     citiesGeneration++
     citiesCache = {at: 0, items: null}
     citiesPending = null
+    citiesCacheStats.hits = 0
+    citiesCacheStats.misses = 0
+    citiesCacheStats.evictions = 0
 }
 
 async function getCitiesFromDb() {
     if (citiesCache.items && Date.now() - citiesCache.at < CITIES_CACHE_TTL) {
+        citiesCacheStats.hits++
         return citiesCache.items
     }
+    citiesCacheStats.misses++
 
     if (!citiesPending) {
         const generation = citiesGeneration

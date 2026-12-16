@@ -14,6 +14,7 @@ const RESULT_CACHE_LIMITS = {
 }
 const RESULT_CACHE_DEFAULT_LIMIT = 200
 const resultCaches = new Map()
+const resultCacheStats = new Map()
 const pendingResults = new Map()
 let cacheGeneration = 0
 
@@ -24,7 +25,12 @@ function resultCacheFor(key) {
         cache = new Map()
         resultCaches.set(prefix, cache)
     }
-    return {cache, limit: RESULT_CACHE_LIMITS[prefix] ?? RESULT_CACHE_DEFAULT_LIMIT}
+    let stats = resultCacheStats.get(prefix)
+    if (!stats) {
+        stats = {hits: 0, misses: 0, evictions: 0}
+        resultCacheStats.set(prefix, stats)
+    }
+    return {cache, limit: RESULT_CACHE_LIMITS[prefix] ?? RESULT_CACHE_DEFAULT_LIMIT, stats}
 }
 
 function resultKey(prefix, payload = {}) {
@@ -54,17 +60,25 @@ function getCachedResult(key) {
 }
 
 function setCachedResult(key, value) {
-    const {cache, limit} = resultCacheFor(key)
+    const {cache, limit, stats} = resultCacheFor(key)
     if (cache.has(key)) cache.delete(key)
-    if (cache.size >= limit) cache.delete(cache.keys().next().value)
+    if (cache.size >= limit) {
+        cache.delete(cache.keys().next().value)
+        stats.evictions++
+    }
     cache.set(key, {at: Date.now(), value})
 }
 
 // одинаковые одновременные запросы с одним ключом выполняют SQL один раз:
 // остальные ждут тот же промис и получают готовый результат или ту же ошибку
 async function getOrLoadResult(key, loader) {
+    const {stats} = resultCacheFor(key)
     const cached = getCachedResult(key)
-    if (cached !== undefined) return cached
+    if (cached !== undefined) {
+        stats.hits++
+        return cached
+    }
+    stats.misses++
     const pending = pendingResults.get(key)
     if (pending) return pending
 
@@ -470,9 +484,30 @@ class GetListService {
         })
     }
 
+    getResultCacheStats() {
+        const totals = {hits: 0, misses: 0, evictions: 0, entries: 0}
+        const byMethod = {}
+        for (const [prefix, cache] of resultCaches) {
+            const stats = resultCacheStats.get(prefix) || {hits: 0, misses: 0, evictions: 0}
+            const snapshot = {
+                hits: stats.hits,
+                misses: stats.misses,
+                evictions: stats.evictions,
+                entries: cache.size,
+            }
+            byMethod[prefix] = snapshot
+            totals.hits += snapshot.hits
+            totals.misses += snapshot.misses
+            totals.evictions += snapshot.evictions
+            totals.entries += snapshot.entries
+        }
+        return {...totals, byMethod}
+    }
+
     resetResultCache() {
         cacheGeneration++
         for (const cache of resultCaches.values()) cache.clear()
+        resultCacheStats.clear()
         pendingResults.clear()
     }
 }
