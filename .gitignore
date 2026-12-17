@@ -7,3 +7,5 @@ parsing.sqlite*
 .cache-warm
 sitemap-lastmod.json
 catalog-visibility.json
+
+sitemap2.xml

@@ -3021,10 +3021,18 @@ async function carsCityBrand(req, res, next) {
     allBrands.forEach(el => {
         if (el.name) brandBySlug.set(brandSlug(el.name), el.name)
     })
-    const brandCanonical = brandSlug(decodePath(req.params.brand || ''))
+    const secondToken = decodePath(req.params.brand || '')
+    const brandCanonical = brandSlug(secondToken)
     const brandDbName = brandBySlug.get(brandCanonical) || ''
-    // неизвестная марка: городская страница остаётся родителем
-    if (!brandDbName) return redirectCars(res, req, '/cars/' + city.slug, ['brand', 'city', 'modelId', 'model', 'autoType'])
+    if (!brandDbName) {
+        // город + кузов/КПП/цена — это фильтровая посадочная, её разбирает carsLanding
+        const isLandingToken = Boolean(ctx && ctx.bodies.has(secondToken))
+            || GEARBOX_BY_SLUG.has(secondToken)
+            || PRICE_BY_SLUG.has(secondToken)
+        if (isLandingToken) return next()
+        // неизвестная марка: городская страница остаётся родителем
+        return redirectCars(res, req, '/cars/' + city.slug, ['brand', 'city', 'modelId', 'model', 'autoType'])
+    }
 
     const pagePrefix = `/cars${pageNumber > 0 ? '/' + pageNumber : ''}`
     const parentFirstPagePath = `/cars/${city.slug}/${brandCanonical}`
@@ -3648,7 +3656,7 @@ async function buyoutPage(req, res) {
 
 const CONTACTS_TITLE = 'Контакты - Автосеть.РФ'
 const CONTACTS_DESCRIPTION = 'Контактная информация компании Автосеть.РФ. Адреса дилерских и сервисных центров. Получить подробную информацию вы можете по телефону: 8-800-500-11-56. Звоните!'
-const CONTACTS_CANONICAL = 'https://автосеть.рф/contacts/'
+const CONTACTS_CANONICAL = 'https://xn--80aej9aped4f.xn--p1ai/contacts/'
 const CONTACT_REVIEW_PLATFORMS = [
     ['Яндекс', 'reviews_yandex'],
     ['Google', 'reviews_google'],

@@ -17,6 +17,7 @@ import {
 } from '../shared/catalogVisibility.js'
 import {buildBlogSitemapXml} from '../shared/blogSitemap.js'
 import {loadLastmodRegistry, saveLastmodRegistry, resolveStaticLastmod, maxDate} from '../shared/sitemapLastmod.js'
+import {buildCatalogSignatures, carCardSignature} from '../shared/sitemapCarSignatures.js'
 import xml2js from "xml2js";
 import {sendEmail} from "../post/sendEmail.js"
 
@@ -27,7 +28,9 @@ const CLIENT_DB_PATH = path.resolve(__dirname, '../../client.sqlite')
 
 const SITE_ORIGIN = 'https://xn--80aej9aped4f.xn--p1ai'
 const SITEMAP_PATH = FolderForSitemap + '/sitemap.xml';
-const SITEMAP_PATH2 = FolderForSitemap + '/sitemap2.xml';
+// резервная копия для сравнения дат больше не лежит в публичной папке сайта
+const SITEMAP_PATH2 = path.resolve(__dirname, '../../sitemap2.xml');
+const LEGACY_SITEMAP_PATH2 = FolderForSitemap + '/sitemap2.xml';
 // реестр хэшей статических страниц: дата меняется только при изменении контента
 const LASTMOD_REGISTRY_PATH = path.resolve(__dirname, '../../sitemap-lastmod.json')
 const parser = new xml2js.Parser({explicitArray: false});
@@ -38,6 +41,7 @@ const builder = new xml2js.Builder({
 let links = []
 let newLinks = [] // новые авто
 const linksByLoc = new Set()
+let carSignatures = new Map()
 
 // даты изменений акций/контактов/статей берём из истории, но только за период после прошлого запуска sitemap:
 // всё, что менялось раньше, уже имеет свою дату в старом sitemap
@@ -83,6 +87,8 @@ function isNonStaticPage(pathname) {
 // создавать sitemap будем каждый раз заново, а старый сохраним в копию
 // создание копии
 await makeDoubleOldSitemap()
+// подписи каталога для lastmod: считаем до сборки, они нужны и статическому костяку
+await loadCatalogSignatures()
 // создание костяка из файла sitePages
 await addRootPages()
 // посадочные моделей и городов — только те, что проходят порог по количеству авто
@@ -94,8 +100,12 @@ await addClientDbPages()
 // получаю список всех авто и добавляю, дату обновления беру со старого sitemap
 await addAllAuto()
 
-await saveFileSitemap(links)
+const sitemapSaved = await saveFileSitemap(links)
 await saveNewLinks(newLinks)
+if (sitemapSaved) {
+    pruneDataRegistry()
+    saveLastmodRegistry(LASTMOD_REGISTRY_PATH, lastmodRegistry)
+}
 
 
 
@@ -111,9 +121,98 @@ function addLink(loc, lastmod) {
     })
 }
 
+// страницы каталога: дата меняется только когда изменилась подпись их состава
+function resolveDataLastmod(loc, signature, fallbackLastmod) {
+    const key = normalizeLoc(loc)
+    const oldDate = maxDate(oldLastmod.get(key), fallbackLastmod)
+    if (!signature) return oldDate || today
+    const registryKey = `data:${key}`
+    const entry = lastmodRegistry[registryKey]
+    if (!entry || entry.kind !== 'data') {
+        const lastmod = oldDate || today
+        lastmodRegistry[registryKey] = {kind: 'data', hash: signature, lastmod}
+        return lastmod
+    }
+    if (entry.hash === signature) {
+        const lastmod = maxDate(entry.lastmod, oldDate) || today
+        lastmodRegistry[registryKey] = {kind: 'data', hash: signature, lastmod}
+        return lastmod
+    }
+    lastmodRegistry[registryKey] = {kind: 'data', hash: signature, lastmod: today}
+    return today
+}
+
+function addDataLink(loc, {signature, fallbackLastmod, images} = {}) {
+    const key = normalizeLoc(loc)
+    if (linksByLoc.has(key)) return
+    const relative = key.startsWith(SITE_ORIGIN) ? key.slice(SITE_ORIGIN.length) : key
+    const resolvedSignature = signature !== undefined
+        ? signature
+        : carSignatures.get(normalizeLoc(relative))
+    linksByLoc.add(key)
+    const item = {
+        loc,
+        lastmod: resolveDataLastmod(loc, resolvedSignature, fallbackLastmod),
+    }
+    if (images && images.length) {
+        item['image:image'] = images.map(imageLoc => ({'image:loc': imageLoc}))
+    }
+    links.push(item)
+}
+
+function pruneDataRegistry() {
+    const current = new Set(links.map(item => normalizeLoc(item.loc)))
+    for (const key of Object.keys(lastmodRegistry)) {
+        if (key.startsWith('data:') && !current.has(key.slice(5))) {
+            delete lastmodRegistry[key]
+        }
+    }
+}
+
+async function loadCatalogSignatures() {
+    const db = await open({
+        filename: DB_PATH,
+        driver: sqlite3.Database,
+        mode: sqlite3.OPEN_READONLY,
+    })
+    try {
+        const cars = await db.all(`
+            SELECT ac.id,
+                   ac.prop_guarantee as linkId,
+                   ac.prop_brand as brand,
+                   ac.prop_model as model,
+                   ac.prop_year as year,
+                   ac.price,
+                   ac.prop_milleage as milleage,
+                   ac.prop_city as city,
+                   ac.prop_body_type as body,
+                   ac.prop_transmission_type as gearbox,
+                   COALESCE(ac.old, 1) as old,
+                   ac.images,
+                   ac.prop_description as description
+            FROM a_car ac
+        `)
+        const brands = await db.all(`
+            SELECT sec.brand as name
+            FROM a_section sec
+            WHERE sec.brand IS NOT NULL
+              AND sec.brand != ''
+            GROUP BY sec.brand
+        `)
+        carSignatures = buildCatalogSignatures(cars, brands.map(brand => brand.name))
+        console.log(`подписи каталога: ${carSignatures.size} адресов`)
+    } finally {
+        await db.close()
+    }
+}
+
 async function makeDoubleOldSitemap() {
     try {
         await fs_promises.copyFile(SITEMAP_PATH, SITEMAP_PATH2);
+        if (path.resolve(LEGACY_SITEMAP_PATH2) !== path.resolve(SITEMAP_PATH2)) {
+            // старую публичную копию убираем, чтобы её не отдавал веб-сервер
+            await fs_promises.rm(LEGACY_SITEMAP_PATH2, {force: true});
+        }
         console.log('Файл успешно скопирован');
     } catch (error) {
         console.error('Ошибка при копировании:', error);
@@ -128,7 +227,8 @@ async function addRootPages() {
         let loc = page[0]
         const explicitDate = page[1]
         const pathname = new URL(loc).pathname
-        if (!pathname.startsWith('/cars') && !pathname.includes('.') && !pathname.endsWith('/')) loc += '/'
+        const cleanPathname = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+        if (cleanPathname !== '/brands' && !pathname.startsWith('/cars') && !pathname.includes('.') && !pathname.endsWith('/')) loc += '/'
 
         // хабы разделов добавит addClientDbPages: их дата приходит из БД
         if (HUB_PATHS.has(pathname.replace(/\/+$/, ''))) {
@@ -136,7 +236,8 @@ async function addRootPages() {
             continue
         }
         if (isNonStaticPage(pathname)) {
-            addLink(loc, explicitDate)
+            if (carSignatures.has(normalizeLoc(cleanPathname))) addDataLink(loc, {fallbackLastmod: explicitDate})
+            else addLink(loc, explicitDate)
             continue
         }
 
@@ -326,7 +427,7 @@ async function addCatalogPages() {
                 const cityBrandKey = `/cars/${citySlugValue}/${brandSlugValue}`
                 if (!isCatalogPageVisible(cityBrandKey, row.count, LANDING_INITIAL_MIN_CARS)) continue
                 const cityBrandPath = `${SITE_ORIGIN}${cityBrandKey}`
-                addLink(cityBrandPath)
+                addDataLink(cityBrandPath)
                 addAutoTypeLinks(cityBrandPath, row)
             }
 
@@ -355,7 +456,7 @@ async function addCatalogPages() {
                 const modelKey = `/cars/${brandSlugValue}/${cluster.slug}`
                 if (!isCatalogPageVisible(modelKey, cluster.count, MODEL_INITIAL_MIN_CARS)) continue
                 const modelPath = `${SITE_ORIGIN}${modelKey}`
-                addLink(modelPath)
+                addDataLink(modelPath)
                 addAutoTypeLinks(modelPath, cluster)
 
                 const cities = clusterCityCounts(cityRows, cluster)
@@ -363,7 +464,7 @@ async function addCatalogPages() {
                     const cityKey = `${modelKey}/${city.slug}`
                     if (!isCatalogPageVisible(cityKey, city.count, LANDING_INITIAL_MIN_CARS)) continue
                     const cityPath = `${SITE_ORIGIN}${cityKey}`
-                    addLink(cityPath)
+                    addDataLink(cityPath)
                     addAutoTypeLinks(cityPath, city)
                 }
             }
@@ -380,8 +481,8 @@ function addAutoTypeLinks(parentPath, stats) {
     const count = Number(stats.count) || 0
     const usedCount = Number(stats.usedCount) || 0
     const newCount = Number(stats.newCount) || 0
-    if (usedCount > 0 && usedCount < count) addLink(`${parentPath}/used`)
-    if (newCount > 0 && newCount < count) addLink(`${parentPath}/new`)
+    if (usedCount > 0 && usedCount < count) addDataLink(`${parentPath}/used`)
+    if (newCount > 0 && newCount < count) addDataLink(`${parentPath}/new`)
 }
 
 // фильтровая матрица: /cars/<city>[/<body>][/<price>], /cars/<body>[/<price>], /cars/<city>/<gearbox>.
@@ -436,13 +537,13 @@ async function addLandingPages() {
             const citySlug = citySlugOf(row.city)
             if (!citySlug) continue
             // каноническая городская страница /<city>; /cars/<city> в sitemap не дублируем
-            addLink(`${SITE_ORIGIN}/${citySlug}`)
+            addDataLink(`${SITE_ORIGIN}/${citySlug}`)
             const cityKey = `/cars/${citySlug}`
             if (!isCatalogPageVisible(cityKey, row.count, LANDING_INITIAL_MIN_CARS)) continue
             for (const bucket of PRICE_BUCKETS) {
                 const count = row[bucketCountKey(bucket)] || 0
                 if (!isCatalogPageVisible(`${cityKey}/${bucket.slug}`, count, LANDING_INITIAL_MIN_CARS)) continue
-                addLink(`${SITE_ORIGIN}${cityKey}/${bucket.slug}`)
+                addDataLink(`${SITE_ORIGIN}${cityKey}/${bucket.slug}`)
             }
         }
 
@@ -451,11 +552,11 @@ async function addLandingPages() {
             if (!info.slug) continue
             const bodyKey = `/cars/${info.slug}`
             if (!isCatalogPageVisible(bodyKey, row.count, LANDING_INITIAL_MIN_CARS)) continue
-            addLink(`${SITE_ORIGIN}${bodyKey}`)
+            addDataLink(`${SITE_ORIGIN}${bodyKey}`)
             for (const bucket of PRICE_BUCKETS) {
                 const count = row[bucketCountKey(bucket)] || 0
                 if (!isCatalogPageVisible(`${bodyKey}/${bucket.slug}`, count, LANDING_INITIAL_MIN_CARS)) continue
-                addLink(`${SITE_ORIGIN}${bodyKey}/${bucket.slug}`)
+                addDataLink(`${SITE_ORIGIN}${bodyKey}/${bucket.slug}`)
             }
         }
 
@@ -465,11 +566,11 @@ async function addLandingPages() {
             if (!citySlug || !info.slug) continue
             const cityBodyKey = `/cars/${citySlug}/${info.slug}`
             if (!isCatalogPageVisible(cityBodyKey, row.count, LANDING_INITIAL_MIN_CARS)) continue
-            addLink(`${SITE_ORIGIN}${cityBodyKey}`)
+            addDataLink(`${SITE_ORIGIN}${cityBodyKey}`)
             for (const bucket of PRICE_BUCKETS) {
                 const count = row[bucketCountKey(bucket)] || 0
                 if (!isCatalogPageVisible(`${cityBodyKey}/${bucket.slug}`, count, LANDING_INITIAL_MIN_CARS)) continue
-                addLink(`${SITE_ORIGIN}${cityBodyKey}/${bucket.slug}`)
+                addDataLink(`${SITE_ORIGIN}${cityBodyKey}/${bucket.slug}`)
             }
         }
 
@@ -479,7 +580,7 @@ async function addLandingPages() {
             if (!citySlug || !gear) continue
             const cityGearKey = `/cars/${citySlug}/${gear.slug}`
             if (!isCatalogPageVisible(cityGearKey, row.count, LANDING_INITIAL_MIN_CARS)) continue
-            addLink(`${SITE_ORIGIN}${cityGearKey}`)
+            addDataLink(`${SITE_ORIGIN}${cityGearKey}`)
         }
     } finally {
         await db.close()
@@ -510,8 +611,12 @@ async function addAllAuto() {
                ac.prop_year      as year,
                ac.price,
                ac.prop_milleage  as milleage,
-               ac.prop_city      as city
-
+               ac.prop_city      as city,
+               ac.prop_body_type as body,
+               ac.prop_transmission_type as gearbox,
+               COALESCE(ac.old, 1) as old,
+               ac.images,
+               ac.prop_description as description
         FROM a_car ac
                  LEFT JOIN a_section ast ON ac.section = ast.id
     `);
@@ -523,10 +628,37 @@ async function addAllAuto() {
     let sitemapNodes = Array.isArray(result.urlset.url) ? result.urlset.url : [result.urlset.url];
     sitemapNodes = sitemapNodes.filter(el => el.loc.includes('/cars/'))
     sitemapNodes = sitemapNodes.map(el => {
-        el.loc = el.loc.slice(39);
+        el.loc = el.loc.slice(SITE_ORIGIN.length + '/cars/'.length);
         return el
     })
 
+    const pubAutoDir = path.join(FolderForSitemap, 'pub_auto')
+    let pubAutoFiles = null
+    const collectCardImages = (imagesValue) => {
+        const raw = String(imagesValue || '').trim()
+        if (!raw) return []
+        if (pubAutoFiles === null) {
+            try {
+                pubAutoFiles = new Set(fs.readdirSync(pubAutoDir))
+            } catch (error) {
+                pubAutoFiles = new Set()
+            }
+        }
+        const images = []
+        const seen = new Set()
+        for (const part of raw.split(',')) {
+            if (images.length >= 5) break
+            const url = part.trim()
+            if (!url) continue
+            const base = (url.split(/[?#]/)[0].split('/').pop() || '').replace(/\.[a-z0-9]+$/i, '')
+            if (!base) continue
+            const fileName = `${base}_big.webp`
+            if (seen.has(fileName) || !pubAutoFiles.has(fileName)) continue
+            seen.add(fileName)
+            images.push(`${SITE_ORIGIN}/pub_auto/${fileName}`)
+        }
+        return images
+    }
 
     for (let car of allAuto) {
         // без марки или модели адрес карточки превращается в /cars///... и не открывается
@@ -538,34 +670,42 @@ async function addAllAuto() {
         // пересчёт из полей дал бы всем новым одинаковый «0км»
         const friendly = String(car.linkId || '').trim()
             || carFriendly(car.year, car.city, car.price, car.milleage)
-        let link = carPath(brandValue, modelValue, friendly)
-        let relative = link.replace(/^\/cars\//, '')
+        const link = carPath(brandValue, modelValue, friendly)
+        const loc = SITE_ORIGIN + link
+        if (linksByLoc.has(normalizeLoc(loc))) continue
+        linksByLoc.add(normalizeLoc(loc))
+        const relative = link.replace(/^\/cars\//, '')
         // в старом sitemap адрес мог быть в другом регистре — дату всё равно сохраняем
-        let sitemapNode = sitemapNodes.find(el => String(el.loc).toLowerCase() === relative.toLowerCase())
-        if (sitemapNode) {
-            links.push({
-                loc: SITE_ORIGIN + link,
-                lastmod: sitemapNode.lastmod, // Формат YYYY-MM-DD
-            })
-        } else {
-            links.push({
-                loc: SITE_ORIGIN + link,
-                lastmod: new Date().toISOString().split('T')[0],
-            })
-            newLinks.push(SITE_ORIGIN + link)
+        const sitemapNode = sitemapNodes.find(el => String(el.loc).toLowerCase() === relative.toLowerCase())
+        const signature = carCardSignature(car)
+        const item = {
+            loc,
+            lastmod: resolveDataLastmod(loc, signature, sitemapNode?.lastmod),
         }
+        const images = collectCardImages(car.images)
+        if (images.length) item['image:image'] = images.map(imageLoc => ({'image:loc': imageLoc}))
+        links.push(item)
+        if (!sitemapNode) newLinks.push(loc)
     }
 }
 
 async function saveFileSitemap(links) {
-    if (links.length < 70) return console.log('sitemap сильно обрезан. Не получилось обновить')
+    if (links.length < 70) {
+        console.log('sitemap сильно обрезан. Не получилось обновить')
+        return false
+    }
     // Обновляем массив в структуре JSON
     links.map(el => delete el.mark)
     result.urlset.url = links;
+    result.urlset.$ = result.urlset.$ || {};
+    if (!result.urlset.$['xmlns:image']) {
+        result.urlset.$['xmlns:image'] = 'http://www.google.com/schemas/sitemap-image/1.1';
+    }
     // Конвертация измененного JSON обратно в XML
     const updatedXml = builder.buildObject(result);
     // Запись обновленного XML обратно в файл
     fs.writeFileSync(SITEMAP_PATH, updatedXml, 'utf-8');
+    return true
 }
 
 async function saveNewLinks(newLinks) {
