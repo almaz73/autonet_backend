@@ -2,9 +2,6 @@
 // словарь закрытый: произвольные комбинации фильтров в адреса не превращаются
 import {catalogSlug} from './catalogUrls.js'
 
-// ниже этого количества авто комбинация не индексируется и 301-ит на родителя
-export const LANDING_MIN_CARS = 5
-
 // кузова: ключ — значение prop_body_type в нижнем регистре
 const BODY_WORDS = {
     'седан': {slug: 'sedan', singular: 'седан', plural: 'Седаны'},

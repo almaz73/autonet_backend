@@ -6,3 +6,4 @@ admin-sessions.sqlite*
 parsing.sqlite*
 .cache-warm
 sitemap-lastmod.json
+catalog-visibility.json

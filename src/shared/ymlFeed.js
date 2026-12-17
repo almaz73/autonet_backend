@@ -4,11 +4,9 @@ import {
     catalogSlug,
     carFriendly,
     carPath,
-    buildModelClusters,
-    MODEL_MIN_CARS,
-    CITY_MODEL_MIN_CARS
+    buildModelClusters
 } from './catalogUrls.js'
-import {LANDING_MIN_CARS} from './filterLandings.js'
+import {CATALOG_ADD_MIN_CARS} from './catalogVisibility.js'
 
 export const FEED_FILE_PATH = path.join(FolderForSitemap, 'yml.xml')
 
@@ -113,10 +111,10 @@ function carUrl(car) {
 const SET_MIN_CARS = 4
 const SET_MIN_BY_TYPE = {
     brand: SET_MIN_CARS,
-    model: Math.max(SET_MIN_CARS, MODEL_MIN_CARS),
-    city: LANDING_MIN_CARS,
-    cityBrand: LANDING_MIN_CARS,
-    cityModel: CITY_MODEL_MIN_CARS,
+    model: Math.max(SET_MIN_CARS, CATALOG_ADD_MIN_CARS),
+    city: CATALOG_ADD_MIN_CARS,
+    cityBrand: CATALOG_ADD_MIN_CARS,
+    cityModel: CATALOG_ADD_MIN_CARS,
 }
 
 // модели в фиде могут писаться вариантами («RIO», «Rio X-Line»): сводим их

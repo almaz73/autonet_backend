@@ -99,6 +99,16 @@ if (trustProxy) {
     app.set('trust proxy', 1)
 }
 
+// www — зеркало основного домена: постоянный 301 на канонический хост,
+// путь и query сохраняем. req.hostname учитывает X-Forwarded-Host при trust proxy
+const CANONICAL_HOST = 'xn--80aej9aped4f.xn--p1ai'
+const WWW_HOSTS = new Set([`www.${CANONICAL_HOST}`])
+app.use((req, res, next) => {
+    const host = String(req.hostname || '').toLowerCase().replace(/\.$/, '')
+    if (!WWW_HOSTS.has(host)) return next()
+    res.redirect(301, `https://${CANONICAL_HOST}${req.originalUrl}`)
+})
+
 // gzip для HTML и JSON: страницы каталога весят 80–120 КБ, сжатие отдаёт ~20 КБ
 const COMPRESSIBLE_TYPE = /^(?:text\/|application\/(?:json|javascript|xml|manifest\+json)|image\/svg\+xml)/i
 app.use((req, res, next) => {

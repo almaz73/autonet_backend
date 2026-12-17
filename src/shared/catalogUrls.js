@@ -2,10 +2,6 @@
 // модуль общий для SSR-роутера и генератора sitemap, чтобы адреса совпадали
 import {transliterate} from './transliterate.js'
 
-// ниже этих порогов посадочная не индексируется: тонкие страницы только размывают индекс
-export const MODEL_MIN_CARS = 3
-export const CITY_MODEL_MIN_CARS = 5
-
 export function catalogSlug(value) {
     return transliterate(String(value ?? ''))
         .toLowerCase()

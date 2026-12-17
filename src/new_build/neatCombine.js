@@ -21,6 +21,7 @@ import {_addNewPhotos} from '../new_build/services/_addNewPhotos.js'
 import {_publicBD} from "../new_build/services/_publicBD.js"
 import {_updHistory} from "../new_build/services/_updHistory.js";
 import {_createYmlFeed} from "../new_build/services/_createYmlFeed.js";
+import {refreshCatalogVisibility} from "../shared/catalogVisibility.js";
 import {sendEmail} from "../post/sendEmail.js";
 
 
@@ -90,6 +91,14 @@ export async function startUpdate(step = 0) {
     await runStep(8, false, _addNewPhotos)
     await runStep(9, true, async () => {
         const result = await _publicBD(db)
+        // состояние видимости тонких посадочных обновляем до прогрева кэша страниц
+        try {
+            const visibility = await refreshCatalogVisibility(db)
+            addReportAboutUpdate(`\n        посадочных видимо: ${visibility.visible} (добавлено ${visibility.added}, скрыто ${visibility.removed})`)
+        } catch (error) {
+            console.error('Не удалось обновить видимость посадочных:', error)
+            addReportAboutUpdate(`\n        Ошибка видимости посадочных: ${error?.message || String(error)}`)
+        }
         markCacheWarm()
         return result
     })

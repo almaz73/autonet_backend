@@ -7,8 +7,14 @@ import {FolderForSitemap, isLocal} from "../constants.js";
 import {open} from 'sqlite';
 import sqlite3 from 'sqlite3';
 import {sitePages} from '../../sitePages.js'
-import {MODEL_MIN_CARS, CITY_MODEL_MIN_CARS, catalogSlug, carFriendly, carPath, buildModelClusters, clusterCityCounts} from '../shared/catalogUrls.js'
-import {LANDING_MIN_CARS, bodyInfo, GEARBOXES, PRICE_BUCKETS} from '../shared/filterLandings.js'
+import {catalogSlug, carFriendly, carPath, buildModelClusters, clusterCityCounts} from '../shared/catalogUrls.js'
+import {bodyInfo, GEARBOXES, PRICE_BUCKETS} from '../shared/filterLandings.js'
+import {
+    MODEL_INITIAL_MIN_CARS,
+    LANDING_INITIAL_MIN_CARS,
+    refreshCatalogVisibility,
+    isCatalogPageVisible,
+} from '../shared/catalogVisibility.js'
 import {buildBlogSitemapXml} from '../shared/blogSitemap.js'
 import {loadLastmodRegistry, saveLastmodRegistry, resolveStaticLastmod, maxDate} from '../shared/sitemapLastmod.js'
 import xml2js from "xml2js";
@@ -273,6 +279,9 @@ async function addCatalogPages() {
         SUM(CASE WHEN COALESCE(old, 1) = 1 THEN 1 ELSE 0 END) as usedCount`
 
     try {
+        // то же состояние с гистерезисом, что использует SSR после публикации
+        await refreshCatalogVisibility(db)
+
         // /cars/used и /cars/new — срезы всего каталога
         const totals = await db.get(`SELECT ${autoTypeSums} FROM a_car`)
         addAutoTypeLinks(`${SITE_ORIGIN}/cars`, totals)
@@ -313,8 +322,10 @@ async function addCatalogPages() {
                 const cityName = String(row.city || '').trim()
                 if (!cityName || cityName === 'Россия' || cityName === 'Все') continue
                 const citySlugValue = catalogSlug(cityName)
-                if (!citySlugValue || Number(row.count) < LANDING_MIN_CARS) continue
-                const cityBrandPath = `${SITE_ORIGIN}/cars/${citySlugValue}/${brandSlugValue}`
+                if (!citySlugValue) continue
+                const cityBrandKey = `/cars/${citySlugValue}/${brandSlugValue}`
+                if (!isCatalogPageVisible(cityBrandKey, row.count, LANDING_INITIAL_MIN_CARS)) continue
+                const cityBrandPath = `${SITE_ORIGIN}${cityBrandKey}`
                 addLink(cityBrandPath)
                 addAutoTypeLinks(cityBrandPath, row)
             }
@@ -341,15 +352,17 @@ async function addCatalogPages() {
             `, [brand.name])
 
             for (const cluster of clusters.values()) {
-                if (cluster.count < MODEL_MIN_CARS) continue
-                const modelPath = `${brandPath}/${cluster.slug}`
+                const modelKey = `/cars/${brandSlugValue}/${cluster.slug}`
+                if (!isCatalogPageVisible(modelKey, cluster.count, MODEL_INITIAL_MIN_CARS)) continue
+                const modelPath = `${SITE_ORIGIN}${modelKey}`
                 addLink(modelPath)
                 addAutoTypeLinks(modelPath, cluster)
 
                 const cities = clusterCityCounts(cityRows, cluster)
                 for (const city of cities.values()) {
-                    if (city.count < CITY_MODEL_MIN_CARS) continue
-                    const cityPath = `${modelPath}/${city.slug}`
+                    const cityKey = `${modelKey}/${city.slug}`
+                    if (!isCatalogPageVisible(cityKey, city.count, LANDING_INITIAL_MIN_CARS)) continue
+                    const cityPath = `${SITE_ORIGIN}${cityKey}`
                     addLink(cityPath)
                     addAutoTypeLinks(cityPath, city)
                 }
@@ -372,7 +385,7 @@ function addAutoTypeLinks(parentPath, stats) {
 }
 
 // фильтровая матрица: /cars/<city>[/<body>][/<price>], /cars/<body>[/<price>], /cars/<city>/<gearbox>.
-// в индекс попадают только комбинации не меньше LANDING_MIN_CARS — те же, что SSR не редиректит
+// в индекс попадают только комбинации, видимые по гистерезису — те же, что SSR не редиректит
 async function addLandingPages() {
     const db = await open({
         filename: DB_PATH,
@@ -421,42 +434,53 @@ async function addLandingPages() {
 
         for (const row of cityRows) {
             const citySlug = citySlugOf(row.city)
-            if (!citySlug || row.count < LANDING_MIN_CARS) continue
+            if (!citySlug) continue
+            const cityKey = `/cars/${citySlug}`
+            if (!isCatalogPageVisible(cityKey, row.count, LANDING_INITIAL_MIN_CARS)) continue
             // личная страница города /<city> — витрина и дилеры этого города
             addLink(`${SITE_ORIGIN}/${citySlug}`)
-            addLink(`${SITE_ORIGIN}/cars/${citySlug}`)
+            addLink(`${SITE_ORIGIN}${cityKey}`)
             for (const bucket of PRICE_BUCKETS) {
-                if ((row[bucketCountKey(bucket)] || 0) < LANDING_MIN_CARS) continue
-                addLink(`${SITE_ORIGIN}/cars/${citySlug}/${bucket.slug}`)
+                const count = row[bucketCountKey(bucket)] || 0
+                if (!isCatalogPageVisible(`${cityKey}/${bucket.slug}`, count, LANDING_INITIAL_MIN_CARS)) continue
+                addLink(`${SITE_ORIGIN}${cityKey}/${bucket.slug}`)
             }
         }
 
         for (const row of bodyRows) {
             const info = bodyInfo(row.body)
-            if (!info.slug || row.count < LANDING_MIN_CARS) continue
-            addLink(`${SITE_ORIGIN}/cars/${info.slug}`)
+            if (!info.slug) continue
+            const bodyKey = `/cars/${info.slug}`
+            if (!isCatalogPageVisible(bodyKey, row.count, LANDING_INITIAL_MIN_CARS)) continue
+            addLink(`${SITE_ORIGIN}${bodyKey}`)
             for (const bucket of PRICE_BUCKETS) {
-                if ((row[bucketCountKey(bucket)] || 0) < LANDING_MIN_CARS) continue
-                addLink(`${SITE_ORIGIN}/cars/${info.slug}/${bucket.slug}`)
+                const count = row[bucketCountKey(bucket)] || 0
+                if (!isCatalogPageVisible(`${bodyKey}/${bucket.slug}`, count, LANDING_INITIAL_MIN_CARS)) continue
+                addLink(`${SITE_ORIGIN}${bodyKey}/${bucket.slug}`)
             }
         }
 
         for (const row of cityBodyRows) {
             const citySlug = citySlugOf(row.city)
             const info = bodyInfo(row.body)
-            if (!citySlug || !info.slug || row.count < LANDING_MIN_CARS) continue
-            addLink(`${SITE_ORIGIN}/cars/${citySlug}/${info.slug}`)
+            if (!citySlug || !info.slug) continue
+            const cityBodyKey = `/cars/${citySlug}/${info.slug}`
+            if (!isCatalogPageVisible(cityBodyKey, row.count, LANDING_INITIAL_MIN_CARS)) continue
+            addLink(`${SITE_ORIGIN}${cityBodyKey}`)
             for (const bucket of PRICE_BUCKETS) {
-                if ((row[bucketCountKey(bucket)] || 0) < LANDING_MIN_CARS) continue
-                addLink(`${SITE_ORIGIN}/cars/${citySlug}/${info.slug}/${bucket.slug}`)
+                const count = row[bucketCountKey(bucket)] || 0
+                if (!isCatalogPageVisible(`${cityBodyKey}/${bucket.slug}`, count, LANDING_INITIAL_MIN_CARS)) continue
+                addLink(`${SITE_ORIGIN}${cityBodyKey}/${bucket.slug}`)
             }
         }
 
         for (const row of cityGearRows) {
             const citySlug = citySlugOf(row.city)
             const gear = GEARBOXES.find(item => item.title === String(row.gearbox || '').trim())
-            if (!citySlug || !gear || row.count < LANDING_MIN_CARS) continue
-            addLink(`${SITE_ORIGIN}/cars/${citySlug}/${gear.slug}`)
+            if (!citySlug || !gear) continue
+            const cityGearKey = `/cars/${citySlug}/${gear.slug}`
+            if (!isCatalogPageVisible(cityGearKey, row.count, LANDING_INITIAL_MIN_CARS)) continue
+            addLink(`${SITE_ORIGIN}${cityGearKey}`)
         }
     } finally {
         await db.close()
