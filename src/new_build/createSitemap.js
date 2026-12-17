@@ -435,11 +435,10 @@ async function addLandingPages() {
         for (const row of cityRows) {
             const citySlug = citySlugOf(row.city)
             if (!citySlug) continue
+            // каноническая городская страница /<city>; /cars/<city> в sitemap не дублируем
+            addLink(`${SITE_ORIGIN}/${citySlug}`)
             const cityKey = `/cars/${citySlug}`
             if (!isCatalogPageVisible(cityKey, row.count, LANDING_INITIAL_MIN_CARS)) continue
-            // личная страница города /<city> — витрина и дилеры этого города
-            addLink(`${SITE_ORIGIN}/${citySlug}`)
-            addLink(`${SITE_ORIGIN}${cityKey}`)
             for (const bucket of PRICE_BUCKETS) {
                 const count = row[bucketCountKey(bucket)] || 0
                 if (!isCatalogPageVisible(`${cityKey}/${bucket.slug}`, count, LANDING_INITIAL_MIN_CARS)) continue

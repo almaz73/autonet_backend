@@ -318,7 +318,7 @@ async function getLandingLinkData() {
 function buildLandingLinkBlocks(landing, data) {
     const blocks = []
     const push = (title, links) => {
-        const filtered = links.filter(link => isCatalogPageVisible(link.href, link.count, LANDING_INITIAL_MIN_CARS))
+        const filtered = links.filter(link => isCatalogPageVisible(link.visibilityKey || link.href, link.count, LANDING_INITIAL_MIN_CARS))
         if (!filtered.length) return
         blocks.push({title, links: filtered.sort((a, b) => b.count - a.count).slice(0, 16)})
     }
@@ -416,7 +416,11 @@ function buildLandingLinkBlocks(landing, data) {
         if (!priceSlug) {
             push('Другие города', [...data.byCity.entries()]
                 .filter(([name]) => name !== cityName)
-                .map(([name, city]) => ({href: '/cars/' + catalogSlug(name), label: name, count: cityTotal(city)})))
+                .map(([name, city]) => {
+                    const slug = catalogSlug(name)
+                    // канон города — /<city>; видимость по-прежнему проверяем по ключу каталога /cars/<city>
+                    return {href: '/' + slug, visibilityKey: '/cars/' + slug, label: name, count: cityTotal(city)}
+                }))
         }
         return blocks
     }
@@ -2520,9 +2524,12 @@ async function carsList(req, res, next) {
         if (autoType === 'new') {
             title = 'Новые автомобили. Купить новый авто в автосалонах Казани и всей России - Автосеть.РФ'
             description = `Новые автомобили в Казани и других городах России: ${formatPrice(carList.totalCount)} авто в наличии${priceRange}. ✔ Новые авто в автосалонах Автосеть.РФ — проверка, кредит, обмен. ☎ 8-800-500-11-56.`
-        } else {
+        } else if (autoType === 'used') {
             title = 'Авто с пробегом (БУ). Купить авто в автосалонах Казани и всей России - Автосеть.РФ'
             description = `Автомобили с пробегом в Казани и других городах России: ${formatPrice(carList.totalCount)} авто в наличии${priceRange}. ✔ Иномарки и Lada, большой выбор марок и моделей б/у в автосалонах Автосеть.РФ — проверка, кредит, обмен. ☎ 8-800-500-11-56.`
+        } else {
+            title = 'Автомобили с пробегом и новые — купить авто в автосалонах Казани и всей России - Автосеть.РФ'
+            description = `Все автомобили в Казани и других городах России: ${formatPrice(carList.totalCount)} авто в наличии${priceRange}. ✔ Автомобили с пробегом и новые в автосалонах Автосеть.РФ — проверка, кредит, обмен. ☎ 8-800-500-11-56.`
         }
     }
     title = title.replace(/\.$/, '') + pageSuffix
@@ -2831,7 +2838,7 @@ async function renderCarsLanding(res, req, landing) {
 
     const landingCrumbs = []
     if (landing.city) {
-        landingCrumbs.push({name: landing.city.name, href: '/cars/' + landing.city.slug})
+        landingCrumbs.push({name: landing.city.name, href: '/' + landing.city.slug})
     }
     if (landing.body) {
         const href = (landing.city ? '/cars/' + landing.city.slug : '/cars') + '/' + landing.body.slug
@@ -2872,9 +2879,13 @@ async function renderCarsLanding(res, req, landing) {
         priceTo: landing.price && landing.price.to ? String(landing.price.to) : ''
     }).replaceAll('<', '\\u003c')
 
+    // канон города — личная страница /<city>; /cars/<city> — его каталог-представление
+    // с фильтрами и полным списком, поэтому canonical ведём на городскую страницу.
     // страницы 2+ и доп. фильтры — продолжение выборки: canonical на первую страницу, noindex;
     // тонкая городская страница тоже не индексируется, но остаётся доступной из ссылки «Смотреть все»
-    const canonicalUrl = `${SITE_ORIGIN}${path}`
+    const canonicalUrl = isCityOnly
+        ? `${SITE_ORIGIN}/${landing.city.slug}`
+        : `${SITE_ORIGIN}${path}`
     const robots = pageNumber > 0 || hasExtraFilters || (isCityOnly && !landingVisible)
         ? 'noindex, follow'
         : 'index, follow'
@@ -3139,13 +3150,13 @@ async function carsCityBrand(req, res, next) {
     }
 
     const landingCrumbs = [
-        {name: city.name, href: `/cars/${city.slug}`},
+        {name: city.name, href: `/${city.slug}`},
         {name: brandDbName, href: parentFirstPagePath}
     ]
     const breadcrumbSchemaJson = buildBreadcrumbSchema([
         {name: 'Главная', url: `${SCHEMA_SITE}/`},
         {name: 'Автомобили', url: `${SCHEMA_SITE}/cars`},
-        {name: city.name, url: `${SCHEMA_SITE}/cars/${city.slug}`},
+        {name: city.name, url: `${SCHEMA_SITE}/${city.slug}`},
         {
             name: brandDbName,
             url: `${SCHEMA_SITE}${autoTypeIdentical ? parentFirstPagePath : firstPagePath}`
