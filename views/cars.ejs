@@ -201,6 +201,10 @@
         <br><br>
     </div>
 
+    <div id='new-cars-sections'<% if (typeof autoType === 'undefined' || autoType !== 'new') { %> hidden<% } %>>
+        <%- include('partials/new_cars_sections') %>
+    </div>
+
     <div class='container'>
         <section class="dealers" data-dealers-map data-profiles="Авто с пробегом">
             <h2>Адреса дилерских центров Автосеть.РФ</h2>

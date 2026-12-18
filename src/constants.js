@@ -2,7 +2,7 @@ import fs from "node:fs";
 import * as os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
-export const Version = 'ver.3.702 - отказываемся от дубликатов одинаковых фоток для новых авто. Сэкономим память'
+export const Version = 'ver.3.703 - new - вставляем блоки из new-car'
 
 export const isLocal = os.platform() === 'win32'
 export const devMode = false // для тестирования

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang='ru'>
+<head>
+    <meta charset='UTF-8'/>
+    <link rel='icon' type='image/svg+xml' sizes='any' href='/st/favicon.svg'>
+    <meta name='viewport' content='width=device-width, initial-scale=1.0'/>
+    <meta http-equiv='X-UA-Compatible' content='IE=edge'>
+    <title><%= title %></title>
+    <meta property='og:type' content='website'>
+    <meta property='og:title' content='Контакты'>
+    <meta property='og:image' content='https://xn--80aej9aped4f.xn--p1ai/st/auto.webp'>
+    <link rel='canonical' href='<%= canonicalUrl %>'>
+    <meta property='og:url' content='<%= canonicalUrl %>'>
+    <meta property='og:locale' content='ru_RU'>
+    <meta property='og:site_name' content='АВТОСЕТЬ.РФ'>
+    <meta http-equiv='Content-Type' content='text/html; charset=UTF-8'>
+    <meta name='robots' content='index, follow'>
+    <meta name='description' content='<%= description %>'>
+
+    <link rel='preload' href='/st/fonts/Gilroy-Light.woff2' as='font' type='font/woff2' crossorigin>
+    <link rel='preload' href='/st/fonts/Gilroy-ExtraBold.woff2' as='font' type='font/woff2' crossorigin>
+    <link rel='stylesheet' crossorigin href='/<%= styleCss %>'>
+    <link rel='stylesheet' crossorigin href='/<%= contactsCss %>'>
+    <link rel='sitemap' type='application/xml' title='Sitemap' href='/sitemap.xml'>
+
+    <% if (styleJs) { %><script type='module' crossorigin src='/<%= styleJs %>'></script><% } %>
+    <script type='module' crossorigin src='/<%= mainJs %>'></script>
+    <% if (contactsJs) { %><script type='module' crossorigin src='/<%= contactsJs %>'></script><% } %>
+
+    <%- include('partials/verbox') %>
+</head>
+<body>
+<%- include('partials/ya_metrica') %>
+<%- include('partials/header') %>
+
+<main class='contacts'>
+    <div class='page_padding_20'>
+        <div class='bread_cranbs'>
+            <a href='/'>Главная</a> /
+            <span>Контакты</span>
+        </div>
+    </div>
+
+    <h1>Адреса дилерских центров</h1>
+
+    <input placeholder='Название города, адрес или профиль' id='search-field'>
+    <div class='dealer-groups' id='dealers' data-ssr='1'>
+        <% if (cityGroups.length) { %>
+        <% cityGroups.forEach(function(group) { %>
+        <section class="dealer-city">
+            <h3 class="dealer-city__title"><%= group.city %></h3>
+            <div class="dealer-city__grid">
+                <% group.dealers.forEach(function(dealerView) { %>
+                <%- include('partials/contact_card', dealerView) %>
+                <% }) %>
+            </div>
+        </section>
+        <% }) %>
+        <% } else { %>
+        <p class="dealer-empty">Список дилерских центров пуст.</p>
+        <% } %>
+    </div>
+</main>
+
+<%- include('partials/footer') %>
+
+<div class='map-modal' onclick='openMap(false)'>
+    <img class='closer' src='/st/close.webp' alt='закрыть'>
+    <div class='map' style='width: 90%'></div>
+</div>
+
+</body>
+</html>

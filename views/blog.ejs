@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang='ru'>
+<head>
+    <link rel='icon' type='image/svg+xml' sizes='any' href='/st/favicon.svg'>
+    <meta name='viewport' content='width=device-width, initial-scale=1.0'/>
+    <meta http-equiv='X-UA-Compatible' content='IE=edge'>
+    <title><%= title %></title>
+    <link rel="canonical" href="<%= canonical %>"/>
+    <meta property='og:type' content='article'>
+    <meta property='og:title' content='<%= name %>'>
+    <meta property='og:description' content='<%= description %>'>
+    <meta property='og:image' content='<%= ogImage %>'>
+    <meta property='og:url' content='<%= canonical %>'>
+    <meta property='og:locale' content='ru_RU'>
+    <meta property='og:site_name' content='АВТОСЕТЬ.РФ'>
+    <meta property='article:section' content='<%= section.label %>'>
+    <meta http-equiv='Content-Type' content='text/html; charset=UTF-8'>
+    <meta name='robots' content='index, follow'>
+    <meta name='description' content='<%= description %>'>
+    <% jsFiles.forEach(file => { %>
+    <script type="module" crossorigin src="/assets/<%= file %>"></script>
+    <% }) %>
+    <% cssFiles.forEach(file => { %>
+    <link rel="stylesheet" crossorigin href="/assets/<%= file %>">
+    <% }) %>
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml">
+    <link rel="sitemap" type="application/xml" title="Sitemap блога" href="/sitemap-blog.xml">
+</head>
+<body>
+
+<%- include('partials/verbox') %>
+<%- include('partials/ya_metrica') %>
+<%- include('partials/header') %>
+
+<main class="news-page">
+
+    <div class='page_padding_20'>
+        <div class='bread_cranbs'>
+            <a href='/'>Главная</a> /
+            <a href='/blog/'>Блог</a> /
+            <a href='/blog/<%= section.slug %>/'><%= section.label %></a> /
+            <span><%= name %></span>
+        </div>
+    </div>
+
+    <% if (image) { %>
+    <img src='<%= imageThumb %>'
+         <% if (imageThumb !== image) { %>srcset='<%= imageThumb %> 800w, <%= image %> 1600w'
+         sizes='(max-width: 1200px) 100vw, 1200px'<% } %>
+         fetchpriority='high'
+         title='<%= name %>'
+         alt='<%= name %>'>
+    <% } %>
+
+    <div class="content">
+        <%- content %>
+    </div>
+
+    <div class='container blog-catalog-links'>
+        <h2>Смотреть в каталоге</h2>
+        <div class='vitrina_links__list'>
+            <% catalogLinks.forEach(link => { %>
+            <a href='<%= link.href %>'><%= link.label %></a>
+            <% }) %>
+        </div>
+    </div>
+
+    <% if (relatedCars.length) { %>
+    <section class='container blog-related'>
+        <h2>Автомобили по теме</h2>
+        <cards class='cards dot4' data-col='dot4'>
+            <% relatedCars.forEach(function(car, i) { %>
+            <%- include('partials/car_card', {car: car, idx: i + 1, sizes: '(max-width: 660px) 100vw, 50vw'}) %>
+            <% }); %>
+        </cards>
+    </section>
+    <% } %>
+
+    <div class='container blog-more'>
+        <a href='/blog/<%= section.slug %>/' class='page__link'>
+            <img src='/st/red_arrow.svg' loading='lazy' alt=''>
+            <span>Все статьи раздела «<%= section.label %>»</span>
+        </a>
+    </div>
+
+</main>
+
+<%- include('partials/footer') %>
+
+<script type="application/ld+json"><%- articleSchemaJson %></script>
+<script type="application/ld+json"><%- breadcrumbSchemaJson %></script>
+
+</body>
+</html>
