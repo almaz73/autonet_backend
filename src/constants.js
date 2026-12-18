@@ -2,7 +2,7 @@ import fs from "node:fs";
 import * as os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
-export const Version = 'ver.3.703 - new - вставляем блоки из new-car'
+export const Version = 'ver.3.704 - улучшение кеширования, уменьшаем нагрузку на сервер'
 
 export const isLocal = os.platform() === 'win32'
 export const devMode = false // для тестирования
@@ -213,10 +213,19 @@ export function set_manifest(val) {
     manifest_links = val
 }
 
-// хеши ассетов меняются после каждого билда, поэтому манифест перечитываем при изменении файла
+// хеши ассетов меняются после каждого билда, поэтому манифест перечитываем при изменении файла.
+// statSync на каждый запрос дорогой: проверяем файл не чаще раза в 2 секунды, а прогрев после
+// публикации/билда может попросить проверку принудительно.
 const MANIFEST_PATH = path.join(FRONT_DIR, '.vite/manifest.json')
+const MANIFEST_CHECK_INTERVAL_MS = 2000
 let manifestMtime = -1
-export function refreshManifest() {
+let manifestCheckedAt = 0
+export function refreshManifest({force = false} = {}) {
+    const now = Date.now()
+    if (!force && manifestCheckedAt && now - manifestCheckedAt < MANIFEST_CHECK_INTERVAL_MS) {
+        return manifest_links
+    }
+    manifestCheckedAt = now
     try {
         const {mtimeMs} = fs.statSync(MANIFEST_PATH)
         if (mtimeMs === manifestMtime) return manifest_links

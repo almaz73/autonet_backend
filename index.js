@@ -242,7 +242,20 @@ app.use('/', router_feed)
 // отписка от подписок по ссылке из письма (/subscription/unsubscribe)
 app.use('/', router_subscription)
 app.use('/', router_ssr)
-app.use(express.static(frontendPath)); // 2. Раздаем статику
+// статика: у хешированных ассетов можно держать годовое кэширование, у картинок/шрифтов — месяц
+const STATIC_CACHE_CONTROL = new Map([
+    ['assets', 'public, max-age=31536000, immutable'],
+    ['st', 'public, max-age=2592000, stale-while-revalidate=86400'],
+    ['pub_auto', 'public, max-age=2592000, stale-while-revalidate=86400'],
+    ['pub_promo', 'public, max-age=604800, stale-while-revalidate=86400'],
+])
+const staticCacheHeaders = (res, filePath) => {
+    const rel = path.relative(frontendPath, filePath)
+    if (!rel || rel.startsWith('..')) return
+    const cacheControl = STATIC_CACHE_CONTROL.get(rel.split(path.sep)[0])
+    if (cacheControl) res.setHeader('Cache-Control', cacheControl)
+}
+app.use(express.static(frontendPath, {setHeaders: staticCacheHeaders})); // 2. Раздаем статику
 app.use('/admin-assets', express.static(path.join(__dirname, 'src', 'admin', 'assets')));
 app.use(express.urlencoded({limit: '30mb',extended: true}));
 

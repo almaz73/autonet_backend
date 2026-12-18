@@ -40,6 +40,7 @@ import {
 import GetListService from "../API/GetListService.js";
 import {getCitiesCacheStats, resetCitiesCache} from "./router_buyout.js";
 import {sendGone} from '../shared/gonePage.js'
+import {compressVariants, sendCacheable, weakEtag} from '../shared/httpCache.js'
 // import {seoRedirects} from "./htaccess_middleware.js"
 
 const router = new Router()
@@ -1713,8 +1714,11 @@ const PAGE_CACHE_STALE_LIMIT = 24 * 60 * 60 * 1000
 // бюджет в 64 МБ не даёт долгоживущему кэшу страниц разрастись при росте лимита TTL
 const PAGE_CACHE_LIMIT = 600
 const PAGE_CACHE_MAX_BYTES = 64 * 1024 * 1024
+const HTML_CACHE_CONTROL = 'public, max-age=0, must-revalidate'
 const pageHtmlCache = new Map()
 const pageRefreshes = new Map()
+// страницу, которую сейчас рендерит первый запрос, остальные ждут и получают тот же HTML
+const pagePending = new Map()
 let pageCacheBytes = 0
 const pageCacheStats = {hits: 0, misses: 0, evictions: 0}
 
@@ -1747,19 +1751,55 @@ function getCachedPage(key) {
     // LRU: свежий запрос поднимает страницу в конец очереди на вытеснение
     pageHtmlCache.delete(key)
     pageHtmlCache.set(key, entry)
-    return {html: entry.html, fresh: age <= PAGE_CACHE_TTL}
+    return {html: entry.html, fresh: age <= PAGE_CACHE_TTL, entry}
+}
+
+// gzip/brotli считаем один раз после рендера и кладём в запись кэша,
+// чтобы не сжимать 100 КБ HTML на каждое попадание
+function preparePageCompression(key, entry, html) {
+    compressVariants(html).then(({gzip, br}) => {
+        if ((!gzip && !br) || pageHtmlCache.get(key) !== entry) return
+        entry.compressed = {gzip, br}
+        const extra = (gzip?.length || 0) + (br?.length || 0)
+        entry.bytes += extra
+        pageCacheBytes += extra
+        while (pageCacheBytes > PAGE_CACHE_MAX_BYTES && pageHtmlCache.size > 1) {
+            removeCachedPage(pageHtmlCache.keys().next().value)
+            pageCacheStats.evictions++
+        }
+    }).catch(() => {})
 }
 
 function setCachedPage(key, html) {
     removeCachedPage(key)
     const bytes = pageHtmlBytes(html)
-    if (bytes > PAGE_CACHE_MAX_BYTES) return
+    if (bytes > PAGE_CACHE_MAX_BYTES) return null
     while (pageHtmlCache.size && (pageHtmlCache.size >= PAGE_CACHE_LIMIT || pageCacheBytes + bytes > PAGE_CACHE_MAX_BYTES)) {
         removeCachedPage(pageHtmlCache.keys().next().value)
         pageCacheStats.evictions++
     }
-    pageHtmlCache.set(key, {at: Date.now(), html, bytes})
+    const entry = {at: Date.now(), html, bytes, etag: weakEtag(html), compressed: null}
+    pageHtmlCache.set(key, entry)
     pageCacheBytes += bytes
+    preparePageCompression(key, entry, html)
+    return entry
+}
+
+function sendCachedPage(req, res, entry) {
+    if (entry.compressed) {
+        return sendCacheable(req, res, {
+            identity: entry.html,
+            variants: entry.compressed,
+            etag: entry.etag,
+            contentType: 'text/html; charset=utf-8',
+            cacheControl: HTML_CACHE_CONTROL,
+        })
+    }
+    // сжатые версии ещё готовятся (или ответ меньше порога) — отдаём через общий gzip-middleware
+    res.vary('Accept-Encoding')
+    res.setHeader('ETag', entry.etag)
+    res.setHeader('Cache-Control', HTML_CACHE_CONTROL)
+    res.type('html').send(entry.html)
 }
 
 // рекламные метки не меняют контент: не плодим из-за них отдельные копии HTML
@@ -1804,18 +1844,54 @@ function withPageCache(handler) {
                     cookie: `TYPE_VIEW=${pageViewClass(req)}`,
                 })
             }
-            return res.type('html').send(cached.html)
+            sendCachedPage(req, res, cached.entry)
+            return
+        }
+
+        // пока страница рендерится для первого запроса, одинаковые запросы ждут его результат
+        const pending = pagePending.get(cacheKey)
+        if (pending) {
+            const entry = await pending.catch(() => null)
+            if (entry) {
+                sendCachedPage(req, res, entry)
+                return
+            }
+            return handler(req, res, next)
+        }
+
+        let resolvePending
+        const pendingPromise = new Promise(resolve => { resolvePending = resolve })
+        pagePending.set(cacheKey, pendingPromise)
+        let pendingSettled = false
+        const finishPending = (entry) => {
+            if (pendingSettled) return
+            pendingSettled = true
+            if (pagePending.get(cacheKey) === pendingPromise) pagePending.delete(cacheKey)
+            resolvePending(entry)
         }
 
         const originalSend = res.send
         let captured = false
         res.send = function (body) {
-            if (!captured && res.statusCode === 200 && typeof body === 'string' && body.length > 500) {
+            if (captured) return originalSend.call(this, body)
+            if (res.statusCode === 200 && typeof body === 'string' && body.length > 500) {
                 const type = String(res.getHeader('content-type') || '')
                 if ((!type || /text\/html/i.test(type)) && !res.getHeader('set-cookie')) {
-                    captured = true
-                    setCachedPage(cacheKey, body)
+                    const entry = setCachedPage(cacheKey, body)
+                    if (entry) {
+                        captured = true
+                        res.vary('Accept-Encoding')
+                        res.setHeader('ETag', entry.etag)
+                        res.setHeader('Cache-Control', HTML_CACHE_CONTROL)
+                        finishPending(entry)
+                    } else {
+                        finishPending(null)
+                    }
+                } else {
+                    finishPending(null)
                 }
+            } else {
+                finishPending(null)
             }
             return originalSend.call(this, body)
         }
@@ -1823,12 +1899,14 @@ function withPageCache(handler) {
         // чтобы не закэшировать ответ следующего маршрута под этим ключом
         const restoreAndNext = (error) => {
             res.send = originalSend
+            finishPending(null)
             return next(error)
         }
         try {
             return await handler(req, res, restoreAndNext)
         } catch (error) {
             res.send = originalSend
+            finishPending(null)
             throw error
         }
     }
@@ -1922,7 +2000,7 @@ async function indexPage(req, res) {
     const cachedHome = req.cacheBypass ? null : getCachedPage(cacheKey)
     if (cachedHome) {
         if (!cachedHome.fresh) refreshPageInBackground(req.app, {cacheKey, urlPath: cacheKey, handler: indexPage})
-        res.type('html').send(cachedHome.html)
+        sendCachedPage(req, res, cachedHome.entry)
         return res
     }
 
@@ -2013,7 +2091,12 @@ async function indexPage(req, res) {
             if (!res.headersSent) res.status(500).send('Internal Server Error')
             return
         }
-        setCachedPage(cacheKey, html)
+        const entry = setCachedPage(cacheKey, html)
+        if (entry) {
+            res.vary('Accept-Encoding')
+            res.setHeader('ETag', entry.etag)
+            res.setHeader('Cache-Control', HTML_CACHE_CONTROL)
+        }
         res.type('html').send(html)
     })
     return res
@@ -2061,7 +2144,7 @@ async function cityPage(req, res, next) {
                     cacheKey, urlPath: canonicalPath, handler: cityPage, params: {city: city.slug},
                 })
             }
-            res.type('html').send(cachedCity.html)
+            sendCachedPage(req, res, cachedCity.entry)
             return res
         }
     }
@@ -2222,7 +2305,12 @@ async function cityPage(req, res, next) {
                 if (!res.headersSent) res.status(500).send('Internal Server Error')
                 return
             }
-            if (cleanRequest) setCachedPage(cacheKey, html)
+            const entry = cleanRequest ? setCachedPage(cacheKey, html) : null
+            if (entry) {
+                res.vary('Accept-Encoding')
+                res.setHeader('ETag', entry.etag)
+                res.setHeader('Cache-Control', HTML_CACHE_CONTROL)
+            }
             res.type('html').send(html)
         })
     } catch (error) {
@@ -3856,7 +3944,7 @@ export function warmPublicPagesCache(app, {log = false, notify = false} = {}) {
     warmPromise = (async () => {
         const statsBeforeReset = collectCacheStats()
         const resetStartedAt = performance.now()
-        refreshManifest()
+        refreshManifest({force: true})
         resetSsrCaches()
         const resetMs = performance.now() - resetStartedAt
         const warmStartedAt = performance.now()
@@ -3868,6 +3956,40 @@ export function warmPublicPagesCache(app, {log = false, notify = false} = {}) {
             console.error('[cache] не удалось получить города для прогрева:', error.message)
         }
 
+        const pageKey = (path) => `${path}|dot8`
+        const PREWARM_TOP_BRANDS = 10
+        const PREWARM_TOP_BRAND_TYPES = 6
+        const PREWARM_TOP_CITY_CATALOGS = 6
+        let topBrands = []
+        let topUsedBrands = []
+        let topNewBrands = []
+        try {
+            const brands = await A_car.getCarCount()
+            const brandsWithSlug = brands
+                .filter(brand => brand.name && (Number(brand.usedCount) > 0 || Number(brand.newCount) > 0))
+                .map(brand => ({
+                    slug: brandSlug(brand.name),
+                    count: Number(brand.count) || 0,
+                    usedCount: Number(brand.usedCount) || 0,
+                    newCount: Number(brand.newCount) || 0,
+                }))
+                .filter(brand => brand.slug)
+            topBrands = brandsWithSlug
+                .slice()
+                .sort((a, b) => b.count - a.count)
+                .slice(0, PREWARM_TOP_BRANDS)
+            topUsedBrands = brandsWithSlug
+                .filter(brand => brand.usedCount > 0)
+                .sort((a, b) => b.usedCount - a.usedCount)
+                .slice(0, PREWARM_TOP_BRAND_TYPES)
+            topNewBrands = brandsWithSlug
+                .filter(brand => brand.newCount > 0)
+                .sort((a, b) => b.newCount - a.newCount)
+                .slice(0, PREWARM_TOP_BRAND_TYPES)
+        } catch (error) {
+            console.error('[cache] не удалось получить марки для прогрева:', error.message)
+        }
+
         const targets = [
             {cacheKey: '/', urlPath: '/', handler: indexPage},
             ...cityLinks.map((link) => ({
@@ -3875,6 +3997,33 @@ export function warmPublicPagesCache(app, {log = false, notify = false} = {}) {
                 urlPath: '/' + link.slug,
                 handler: cityPage,
                 params: {city: link.slug},
+            })),
+            {cacheKey: pageKey('/cars'), urlPath: '/cars', handler: carsList, params: {}},
+            {cacheKey: pageKey('/cars/new'), urlPath: '/cars/new', handler: carsList, params: {autoType: 'new'}},
+            {cacheKey: pageKey('/cars/used'), urlPath: '/cars/used', handler: carsList, params: {autoType: 'used'}},
+            ...cityLinks.slice(0, PREWARM_TOP_CITY_CATALOGS).map((link) => ({
+                cacheKey: pageKey('/cars/' + link.slug),
+                urlPath: '/cars/' + link.slug,
+                handler: carsLanding,
+                params: {a: link.slug},
+            })),
+            ...topBrands.map((brand) => ({
+                cacheKey: pageKey('/cars/' + brand.slug),
+                urlPath: '/cars/' + brand.slug,
+                handler: carsList,
+                params: {brand: brand.slug},
+            })),
+            ...topUsedBrands.map((brand) => ({
+                cacheKey: pageKey(`/cars/${brand.slug}/used`),
+                urlPath: `/cars/${brand.slug}/used`,
+                handler: carsList,
+                params: {brand: brand.slug, autoType: 'used'},
+            })),
+            ...topNewBrands.map((brand) => ({
+                cacheKey: pageKey(`/cars/${brand.slug}/new`),
+                urlPath: `/cars/${brand.slug}/new`,
+                handler: carsList,
+                params: {brand: brand.slug, autoType: 'new'},
             })),
         ]
 
