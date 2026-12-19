@@ -14,6 +14,7 @@ import {
     LANDING_INITIAL_MIN_CARS,
     refreshCatalogVisibility,
     isCatalogPageVisible,
+    autoTypePageKey,
 } from '../shared/catalogVisibility.js'
 import {buildBlogSitemapXml} from '../shared/blogSitemap.js'
 import {loadLastmodRegistry, saveLastmodRegistry, resolveStaticLastmod, maxDate} from '../shared/sitemapLastmod.js'
@@ -474,15 +475,22 @@ async function addCatalogPages() {
     }
 }
 
-// /used и /new индексируются, только если срез не совпадает с родительской страницей:
-// пустой или совпадающий срез SSR канонизирует на родителя и закрывает от индекса
+// /used и /new индексируются, только если срез прошёл порог и не совпадает с родительской страницей:
+// тонкий (1–4 авто) или совпадающий срез SSR канонизирует на родителя и закрывает от индекса
 function addAutoTypeLinks(parentPath, stats) {
     if (!stats) return
+    const keyBase = parentPath.startsWith(SITE_ORIGIN) ? parentPath.slice(SITE_ORIGIN.length) : parentPath
     const count = Number(stats.count) || 0
     const usedCount = Number(stats.usedCount) || 0
     const newCount = Number(stats.newCount) || 0
-    if (usedCount > 0 && usedCount < count) addDataLink(`${parentPath}/used`)
-    if (newCount > 0 && newCount < count) addDataLink(`${parentPath}/new`)
+    if (usedCount > 0 && usedCount < count
+        && isCatalogPageVisible(autoTypePageKey(keyBase, 'used'), usedCount, LANDING_INITIAL_MIN_CARS)) {
+        addDataLink(`${parentPath}/used`)
+    }
+    if (newCount > 0 && newCount < count
+        && isCatalogPageVisible(autoTypePageKey(keyBase, 'new'), newCount, LANDING_INITIAL_MIN_CARS)) {
+        addDataLink(`${parentPath}/new`)
+    }
 }
 
 // фильтровая матрица: /cars/<city>[/<body>][/<price>], /cars/<body>[/<price>], /cars/<city>/<gearbox>.

@@ -20,6 +20,7 @@ const VISIBILITY_PATH = path.resolve(__dirname, '../../catalog-visibility.json')
 const modelPageKey = (brandSlug, modelSlug) => `/cars/${brandSlug}/${modelSlug}`
 export const cityModelPageKey = (brandSlug, modelSlug, citySlug) => `${modelPageKey(brandSlug, modelSlug)}/${citySlug}`
 export const cityBrandPageKey = (citySlug, brandSlug) => `/cars/${citySlug}/${brandSlug}`
+export const autoTypePageKey = (basePath, autoType) => `${basePath}/${autoType}`
 
 let visiblePages
 
@@ -91,6 +92,18 @@ export async function refreshCatalogVisibility(db) {
             candidates.set(key, {count: value, initialMin})
         }
     }
+    const addAutoTypeCandidates = (basePath, stats) => {
+        if (!stats) return
+        addCandidate(autoTypePageKey(basePath, 'new'), stats.newCount, LANDING_INITIAL_MIN_CARS)
+        addCandidate(autoTypePageKey(basePath, 'used'), stats.usedCount, LANDING_INITIAL_MIN_CARS)
+    }
+
+    const totals = await db.get(`
+        SELECT COUNT(*) as count,
+               SUM(CASE WHEN COALESCE(old, 1) = 0 THEN 1 ELSE 0 END) as newCount,
+               SUM(CASE WHEN COALESCE(old, 1) = 1 THEN 1 ELSE 0 END) as usedCount
+        FROM a_car`)
+    addAutoTypeCandidates('/cars', totals)
 
     const cityRows = await db.all(`
         SELECT prop_city as city, COUNT(*) as count, ${priceSums}
@@ -153,6 +166,20 @@ export async function refreshCatalogVisibility(db) {
         addCandidate(`/cars/${citySlug}/${gear.slug}`, row.count, LANDING_INITIAL_MIN_CARS)
     }
 
+    const brandRows = await db.all(`
+        SELECT prop_brand as brand,
+               COUNT(*) as count,
+               SUM(CASE WHEN COALESCE(old, 1) = 0 THEN 1 ELSE 0 END) as newCount,
+               SUM(CASE WHEN COALESCE(old, 1) = 1 THEN 1 ELSE 0 END) as usedCount
+        FROM a_car
+        WHERE prop_brand IS NOT NULL AND prop_brand != ''
+        GROUP BY UPPER(prop_brand)`)
+    for (const row of brandRows) {
+        const brandSlug = catalogSlug(row.brand)
+        if (!brandSlug) continue
+        addAutoTypeCandidates(`/cars/${brandSlug}`, row)
+    }
+
     const modelRows = await db.all(`
         SELECT prop_brand as brand,
                prop_model as model,
@@ -195,17 +222,24 @@ export async function refreshCatalogVisibility(db) {
         const {clusters} = buildModelClusters(rows)
         const cityRowsForBrand = modelCityRowsByBrand.get(brandKey) || []
         for (const cluster of clusters.values()) {
-            addCandidate(modelPageKey(brandSlug, cluster.slug), cluster.count, MODEL_INITIAL_MIN_CARS)
+            const modelKey = modelPageKey(brandSlug, cluster.slug)
+            addCandidate(modelKey, cluster.count, MODEL_INITIAL_MIN_CARS)
+            addAutoTypeCandidates(modelKey, cluster)
             const cities = clusterCityCounts(cityRowsForBrand, cluster)
             for (const city of cities.values()) {
                 if (!city.slug || !citySlugOf(city.name)) continue
-                addCandidate(cityModelPageKey(brandSlug, cluster.slug, city.slug), city.count, LANDING_INITIAL_MIN_CARS)
+                const cityKey = cityModelPageKey(brandSlug, cluster.slug, city.slug)
+                addCandidate(cityKey, city.count, LANDING_INITIAL_MIN_CARS)
+                addAutoTypeCandidates(cityKey, city)
             }
         }
     }
 
     const cityBrandRows = await db.all(`
-        SELECT prop_brand as brand, prop_city as city, COUNT(*) as count
+        SELECT prop_brand as brand, prop_city as city,
+               COUNT(*) as count,
+               SUM(CASE WHEN COALESCE(old, 1) = 0 THEN 1 ELSE 0 END) as newCount,
+               SUM(CASE WHEN COALESCE(old, 1) = 1 THEN 1 ELSE 0 END) as usedCount
         FROM a_car
         WHERE prop_brand IS NOT NULL AND prop_brand != ''
           AND prop_city IS NOT NULL AND prop_city != ''
@@ -214,7 +248,9 @@ export async function refreshCatalogVisibility(db) {
         const brandSlug = catalogSlug(row.brand)
         const citySlug = citySlugOf(row.city)
         if (!brandSlug || !citySlug) continue
-        addCandidate(cityBrandPageKey(citySlug, brandSlug), row.count, LANDING_INITIAL_MIN_CARS)
+        const cityBrandKey = cityBrandPageKey(citySlug, brandSlug)
+        addCandidate(cityBrandKey, row.count, LANDING_INITIAL_MIN_CARS)
+        addAutoTypeCandidates(cityBrandKey, row)
     }
 
     const previous = readVisibilityFile()

@@ -34,6 +34,7 @@ import {
     LANDING_INITIAL_MIN_CARS,
     cityModelPageKey,
     cityBrandPageKey,
+    autoTypePageKey,
     isCatalogPageVisible,
     reloadCatalogVisibility
 } from '../shared/catalogVisibility.js';
@@ -246,13 +247,19 @@ async function getLandingContext() {
     }
     const brandSlugs = new Set()
     const brandNames = new Map()
+    const brandStats = new Map()
     for (const row of brandRows) {
         const slug = brandSlug(row.name)
         if (!slug) continue
         brandSlugs.add(slug)
         if (row.name) brandNames.set(slug, row.name)
+        brandStats.set(slug, {
+            count: Number(row.count) || 0,
+            newCount: Number(row.newCount) || 0,
+            usedCount: Number(row.usedCount) || 0
+        })
     }
-    landingContext = {cities, bodies, brandSlugs, brandNames}
+    landingContext = {cities, bodies, brandSlugs, brandNames, brandStats}
     landingContextAt = Date.now()
     return landingContext
 }
@@ -963,19 +970,20 @@ async function brandsPage(req, res) {
         if (req.path !== '/brands') return res.redirect(301, '/brands')
 
         const allBrands = await A_car.getCarCount()
-        const byCount = (key) => allBrands
-            .filter(el => el.name && Number(el[key]) > 0)
+        const byCount = (autoType) => allBrands
+            .filter(el => el.name && Number(el[autoType === 'new' ? 'newCount' : 'usedCount']) > 0)
             .map(el => {
                 const slug = brandSlug(el.name)
-                return {name: String(el.name).toUpperCase(), slug, imgSrc: brandIcon(slug), count: Number(el[key])}
+                const count = Number(el[autoType === 'new' ? 'newCount' : 'usedCount'])
+                return {name: String(el.name).toUpperCase(), slug, imgSrc: brandIcon(slug), count}
             })
-            .filter(el => el.slug)
+            .filter(el => el.slug && isCatalogPageVisible(autoTypePageKey(`/cars/${el.slug}`, autoType), el.count, LANDING_INITIAL_MIN_CARS))
             .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ru'))
 
         res.render('brands', {
             ...brandsAssets(),
-            newBrands: byCount('newCount'),
-            usedBrands: byCount('usedCount'),
+            newBrands: byCount('new'),
+            usedBrands: byCount('used'),
             canonical: `${SITE_ORIGIN}/brands`,
             title: 'Все марки автомобилей: новые и с пробегом - Автосеть.РФ',
             description: 'Все марки новых автомобилей и авто с пробегом в автосалонах Автосеть.РФ: количество предложений по каждой марке, цены и фото. ☎ 8-800-500-11-56.',
@@ -2567,6 +2575,11 @@ async function carsList(req, res, next) {
         autoType: autoTypeValue
     })
 
+    // тонкий срез типа авто (меньше порога) — не отдельная страница: отдаём вес родителю без типа
+    if (autoTypeValue && !isCatalogPageVisible(autoTypePageKey(parentFirstPagePath, autoTypeValue), carList.totalCount, LANDING_INITIAL_MIN_CARS)) {
+        return redirectCars(res, req, parentFirstPagePath, [...dropKeys, 'autoType'])
+    }
+
     // тип в пути, но срез совпадает с родителем (например, новых авто ещё нет):
     // такой адрес не индексируем и канонизируем на страницу без типа
     let autoTypeIdentical = false
@@ -2605,11 +2618,6 @@ async function carsList(req, res, next) {
         + (autoTypeValue ? `/${autoTypeValue}` : '')
     let page = ''
     const ssr_page_total = pageTotal
-    // пустой срез типа авто (например, у бренда нет новых машин) — тонкая страница:
-    // отдаём вес странице без типа
-    if (autoTypeValue && !carList.items.length && pageNumber === 0) {
-        return redirectCars(res, req, parentFirstPagePath, [...dropKeys, 'autoType'])
-    }
     // старая постраничная нумерация за пределами выборки (/cars/105, /cars/214774):
     // пустая 200-страница копила бы мусор в индексе — отдаём 410
     if (pageNumber > 0 && pageNumber >= ssr_page_total) return sendGone(res)
@@ -2665,12 +2673,13 @@ async function carsList(req, res, next) {
     const linkCount = (item) => autoTypeValue
         ? Number(item[autoType === 'new' ? 'newCount' : 'usedCount']) || 0
         : item.count
-    const linkFits = (item) => !autoTypeValue || linkCount(item) > 0
+    const linkFits = (item, basePath) => !autoTypeValue
+        || isCatalogPageVisible(autoTypePageKey(basePath, autoTypeValue), linkCount(item), LANDING_INITIAL_MIN_CARS)
     let modelLinks = []
     let cityLinks = []
     if (brandCanonical && !isModelPage) {
         modelLinks = [...(await getModelIndex()).clusters.values()]
-            .filter(item => isCatalogPageVisible(`/cars/${brandCanonical}/${item.slug}`, item.count, MODEL_INITIAL_MIN_CARS) && linkFits(item))
+            .filter(item => isCatalogPageVisible(`/cars/${brandCanonical}/${item.slug}`, item.count, MODEL_INITIAL_MIN_CARS) && linkFits(item, `/cars/${brandCanonical}/${item.slug}`))
             .sort((a, b) => linkCount(b) - linkCount(a))
             .slice(0, 30)
             .map(item => ({
@@ -2689,7 +2698,7 @@ async function carsList(req, res, next) {
                 newCount: Number(row.newCount) || 0,
                 usedCount: Number(row.usedCount) || 0
             }))
-            .filter(item => item.slug && isCatalogPageVisible(cityBrandPageKey(item.slug, brandCanonical), item.count, LANDING_INITIAL_MIN_CARS) && linkFits(item))
+            .filter(item => item.slug && isCatalogPageVisible(cityBrandPageKey(item.slug, brandCanonical), item.count, LANDING_INITIAL_MIN_CARS) && linkFits(item, `/cars/${item.slug}/${brandCanonical}`))
             .sort((a, b) => linkCount(b) - linkCount(a))
             .slice(0, 20)
             .map(item => ({
@@ -2700,7 +2709,7 @@ async function carsList(req, res, next) {
             }))
     } else if (isModelPage) {
         modelLinks = [...(await getModelIndex()).clusters.values()]
-            .filter(item => isCatalogPageVisible(`/cars/${brandCanonical}/${item.slug}`, item.count, MODEL_INITIAL_MIN_CARS) && item.slug !== cluster.slug && linkFits(item))
+            .filter(item => isCatalogPageVisible(`/cars/${brandCanonical}/${item.slug}`, item.count, MODEL_INITIAL_MIN_CARS) && item.slug !== cluster.slug && linkFits(item, `/cars/${brandCanonical}/${item.slug}`))
             .sort((a, b) => linkCount(b) - linkCount(a))
             .slice(0, 12)
             .map(item => ({
@@ -2710,7 +2719,7 @@ async function carsList(req, res, next) {
                 count: linkCount(item)
             }))
         cityLinks = [...(await getCityIndex()).values()]
-            .filter(item => isCatalogPageVisible(cityModelPageKey(brandCanonical, cluster.slug, item.slug), item.count, LANDING_INITIAL_MIN_CARS) && item.slug !== citySlug && linkFits(item))
+            .filter(item => isCatalogPageVisible(cityModelPageKey(brandCanonical, cluster.slug, item.slug), item.count, LANDING_INITIAL_MIN_CARS) && item.slug !== citySlug && linkFits(item, `/cars/${brandCanonical}/${cluster.slug}/${item.slug}`))
             .sort((a, b) => linkCount(b) - linkCount(a))
             .slice(0, 16)
             .map(item => ({
@@ -3134,26 +3143,37 @@ async function resolveCityBrandModelTarget(ctx, city, brandToken, modelToken, au
     if (!brandDbName) return null
     const data = await getBrandModelData(brandDbName)
 
-    const brandPath = `/cars/${brandCanonical}${autoTypeSuffix}`
+    const autoType = autoTypeSuffix ? autoTypeSuffix.slice(1) : ''
+    // тип в адресе оставляем, только если срез прошёл порог; иначе ведём на страницу без типа
+    const withAutoType = (basePath, stats) => {
+        if (!autoType) return basePath
+        const count = Number(stats?.[autoType === 'new' ? 'newCount' : 'usedCount']) || 0
+        return isCatalogPageVisible(autoTypePageKey(basePath, autoType), count, LANDING_INITIAL_MIN_CARS)
+            ? basePath + autoTypeSuffix
+            : basePath
+    }
+
+    const brandPath = withAutoType(`/cars/${brandCanonical}`, ctx.brandStats?.get(brandCanonical))
     const cityBrandRow = data.brandCities.find(row => String(row.city || '').trim().toUpperCase() === city.name.toUpperCase())
     const cityBrandVisible = Boolean(cityBrandRow) && isCatalogPageVisible(
         cityBrandPageKey(city.slug, brandCanonical),
         Number(cityBrandRow.count) || 0,
         LANDING_INITIAL_MIN_CARS
     )
-    const cityBrandPath = `/cars/${city.slug}/${brandCanonical}${autoTypeSuffix}`
+    const cityBrandPath = withAutoType(`/cars/${city.slug}/${brandCanonical}`, cityBrandRow)
 
     const cluster = findCluster(data.index, modelToken)
     if (!cluster) return cityBrandVisible ? cityBrandPath : brandPath
-    const modelPath = `/cars/${brandCanonical}/${cluster.slug}`
-    if (!isCatalogPageVisible(modelPath, cluster.count, MODEL_INITIAL_MIN_CARS)) {
+    const modelBasePath = `/cars/${brandCanonical}/${cluster.slug}`
+    if (!isCatalogPageVisible(modelBasePath, cluster.count, MODEL_INITIAL_MIN_CARS)) {
         return cityBrandVisible ? cityBrandPath : brandPath
     }
+    const modelPath = withAutoType(modelBasePath, cluster)
     const inCity = clusterCityCounts(data.cityRows, cluster).get(city.slug)
     if (inCity && isCatalogPageVisible(cityModelPageKey(brandCanonical, cluster.slug, city.slug), inCity.count, LANDING_INITIAL_MIN_CARS)) {
-        return `${modelPath}/${city.slug}${autoTypeSuffix}`
+        return withAutoType(`${modelBasePath}/${city.slug}`, inCity)
     }
-    return `${modelPath}${autoTypeSuffix}`
+    return modelPath
 }
 
 // обратный порядок «город / марка / модель»: 301 на канон «марка / модель / город»,
@@ -3260,7 +3280,13 @@ async function carsCityBrand(req, res, next) {
     // отдаём вес странице бренда, а не городскому срезу с canonical на /<city>
     const probe = await GetListService.getList({brand: brandDbName, city: city.name, limit: 1, offset: 0}).catch(() => null)
     if (!isCatalogPageVisible(cityBrandPageKey(city.slug, brandCanonical), probe?.totalCount || 0, LANDING_INITIAL_MIN_CARS)) {
-        return redirectCars(res, req, `/cars/${brandCanonical}${autoTypeSuffix}`, ['brand', 'city', 'modelId', 'model', 'autoType'])
+        const brandRow = allBrands.find(el => el.name === brandDbName)
+        const brandTypeVisible = !autoTypeValue || isCatalogPageVisible(
+            autoTypePageKey(`/cars/${brandCanonical}`, autoTypeValue),
+            Number(brandRow?.[autoTypeValue === 'new' ? 'newCount' : 'usedCount']) || 0,
+            LANDING_INITIAL_MIN_CARS
+        )
+        return redirectCars(res, req, `/cars/${brandCanonical}${brandTypeVisible ? autoTypeSuffix : ''}`, ['brand', 'city', 'modelId', 'model', 'autoType'])
     }
 
     const filters = {}
@@ -3287,8 +3313,8 @@ async function carsCityBrand(req, res, next) {
         autoType: autoTypeValue
     })
     const ssr_page_total = pageTotal
-    // пустой срез типа отдаёт вес странице без типа
-    if (autoTypeValue && !carList.items.length && pageNumber === 0) {
+    // тонкий срез типа авто — отдаём вес странице без типа
+    if (autoTypeValue && !isCatalogPageVisible(autoTypePageKey(parentFirstPagePath, autoTypeValue), carList.totalCount, LANDING_INITIAL_MIN_CARS)) {
         return redirectCars(res, req, parentFirstPagePath, [...dropKeys, 'autoType'])
     }
     if (pageNumber > 0 && pageNumber >= ssr_page_total) return sendGone(res)
@@ -3304,7 +3330,8 @@ async function carsCityBrand(req, res, next) {
     const linkCount = (item) => autoTypeValue
         ? Number(item[autoTypeValue === 'new' ? 'newCount' : 'usedCount']) || 0
         : Number(item.count) || 0
-    const linkFits = (item) => !autoTypeValue || linkCount(item) > 0
+    const linkFits = (item, basePath) => !autoTypeValue
+        || isCatalogPageVisible(autoTypePageKey(basePath, autoTypeValue), linkCount(item), LANDING_INITIAL_MIN_CARS)
 
     const brandCities = await A_car.getBrandCityCounts(brandDbName).catch(() => [])
     const cityLinks = brandCities
@@ -3315,7 +3342,7 @@ async function carsCityBrand(req, res, next) {
             newCount: Number(row.newCount) || 0,
             usedCount: Number(row.usedCount) || 0
         }))
-        .filter(item => item.slug && item.slug !== city.slug && isCatalogPageVisible(cityBrandPageKey(item.slug, brandCanonical), item.count, LANDING_INITIAL_MIN_CARS) && linkFits(item))
+        .filter(item => item.slug && item.slug !== city.slug && isCatalogPageVisible(cityBrandPageKey(item.slug, brandCanonical), item.count, LANDING_INITIAL_MIN_CARS) && linkFits(item, `/cars/${item.slug}/${brandCanonical}`))
         .sort((a, b) => linkCount(b) - linkCount(a))
         .slice(0, 16)
         .map(item => ({
@@ -3333,7 +3360,7 @@ async function carsCityBrand(req, res, next) {
         const inCity = clusterCityCounts(modelRows, cluster).get(city.slug)
         if (!inCity || !isCatalogPageVisible(cityModelPageKey(brandCanonical, cluster.slug, city.slug), inCity.count, LANDING_INITIAL_MIN_CARS)) continue
         const count = linkCount(inCity)
-        if (autoTypeValue && !count) continue
+        if (autoTypeValue && !isCatalogPageVisible(autoTypePageKey(`/cars/${brandCanonical}/${cluster.slug}/${city.slug}`, autoTypeValue), count, LANDING_INITIAL_MIN_CARS)) continue
         modelLinks.push({
             href: `/cars/${brandCanonical}/${cluster.slug}/${city.slug}${autoTypeSuffix}`,
             label: cluster.display,
@@ -4087,6 +4114,8 @@ export function warmPublicPagesCache(app, {log = false, notify = false} = {}) {
         let topBrands = []
         let topUsedBrands = []
         let topNewBrands = []
+        let hasNewCatalog = true
+        let hasUsedCatalog = true
         try {
             const brands = await A_car.getCarCount()
             const brandsWithSlug = brands
@@ -4098,16 +4127,22 @@ export function warmPublicPagesCache(app, {log = false, notify = false} = {}) {
                     newCount: Number(brand.newCount) || 0,
                 }))
                 .filter(brand => brand.slug)
+            const totalNew = brandsWithSlug.reduce((sum, brand) => sum + brand.newCount, 0)
+            const totalUsed = brandsWithSlug.reduce((sum, brand) => sum + brand.usedCount, 0)
+            hasNewCatalog = isCatalogPageVisible(autoTypePageKey('/cars', 'new'), totalNew, LANDING_INITIAL_MIN_CARS)
+            hasUsedCatalog = isCatalogPageVisible(autoTypePageKey('/cars', 'used'), totalUsed, LANDING_INITIAL_MIN_CARS)
             topBrands = brandsWithSlug
                 .slice()
                 .sort((a, b) => b.count - a.count)
                 .slice(0, PREWARM_TOP_BRANDS)
             topUsedBrands = brandsWithSlug
-                .filter(brand => brand.usedCount > 0)
+                .filter(brand => brand.usedCount > 0
+                    && isCatalogPageVisible(autoTypePageKey(`/cars/${brand.slug}`, 'used'), brand.usedCount, LANDING_INITIAL_MIN_CARS))
                 .sort((a, b) => b.usedCount - a.usedCount)
                 .slice(0, PREWARM_TOP_BRAND_TYPES)
             topNewBrands = brandsWithSlug
-                .filter(brand => brand.newCount > 0)
+                .filter(brand => brand.newCount > 0
+                    && isCatalogPageVisible(autoTypePageKey(`/cars/${brand.slug}`, 'new'), brand.newCount, LANDING_INITIAL_MIN_CARS))
                 .sort((a, b) => b.newCount - a.newCount)
                 .slice(0, PREWARM_TOP_BRAND_TYPES)
         } catch (error) {
@@ -4123,8 +4158,12 @@ export function warmPublicPagesCache(app, {log = false, notify = false} = {}) {
                 params: {city: link.slug},
             })),
             {cacheKey: pageKey('/cars'), urlPath: '/cars', handler: carsList, params: {}},
-            {cacheKey: pageKey('/cars/new'), urlPath: '/cars/new', handler: carsList, params: {autoType: 'new'}},
-            {cacheKey: pageKey('/cars/used'), urlPath: '/cars/used', handler: carsList, params: {autoType: 'used'}},
+            ...(hasNewCatalog
+                ? [{cacheKey: pageKey('/cars/new'), urlPath: '/cars/new', handler: carsList, params: {autoType: 'new'}}]
+                : []),
+            ...(hasUsedCatalog
+                ? [{cacheKey: pageKey('/cars/used'), urlPath: '/cars/used', handler: carsList, params: {autoType: 'used'}}]
+                : []),
             {cacheKey: pageKey('/promo/'), urlPath: '/promo/', handler: promoList, params: {}},
             {cacheKey: pageKey('/documents/'), urlPath: '/documents/', handler: documentsPage, params: {}},
             {cacheKey: pageKey('/reviews/'), urlPath: '/reviews/', handler: reviewsPage, params: {}},
