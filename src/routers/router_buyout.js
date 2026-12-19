@@ -80,6 +80,8 @@ router.post('/Appeals/PostExternalAppeal', async (req, res) => {
 router.get('/auto/getCities', async (req, res) => {
     try {
         const items = await getCitiesFromDb()
+        res.vary('Accept-Encoding')
+        res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400')
         res.json({count: items.length, items})
     } catch (e) {
         console.error('error auto/getCities = ', e)

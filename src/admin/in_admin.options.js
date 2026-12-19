@@ -10,6 +10,7 @@ import {sequelize, Admins, clientEmails, news, promo, dealers, documents, review
 import {history_period} from '../clientBaza/history/statisticsDb.js'
 import * as promoService from '../clientBaza/promo/promoService.js'
 import {clearPromoCache} from '../clientBaza/promo/generationPagesForPromo.js'
+import {invalidatePageCache} from '../routers/router_ssr.js'
 import {uploadPromoPhotos} from './promo-upload-action.js'
 import {applyPromoPhotoText} from './promo-text-action.js'
 import {uploadDealerPhoto} from './dealer-photo-action.js'
@@ -113,6 +114,7 @@ const cleanupNewsPhoto = async (response) => {
 // изменение статьи: сначала фиксируем в истории, затем при удалении чистим фото
 const afterNewsChange = (action) => async (response, request, context) => {
     const result = await logChange('news', action)(response, request, context)
+    invalidatePageCache(['/news', '/blog'])
     return action === 'delete' ? cleanupNewsPhoto(result) : result
 }
 
@@ -129,7 +131,20 @@ const cleanupDocumentFile = async (response, request) => {
 // изменение документа: сначала фиксируем в истории, затем при удалении чистим файл
 const afterDocumentChange = (action) => async (response, request, context) => {
     const result = await logChange('document', action)(response, request, context)
+    invalidatePageCache(['/documents'])
     return action === 'delete' ? cleanupDocumentFile(result, request) : result
+}
+
+const afterDealerChange = (action) => async (response, request, context) => {
+    const result = await logChange('dealer', action)(response, request, context)
+    invalidatePageCache(['/contacts'])
+    return result
+}
+
+// у отзывов своя таблица без истории изменений — только сбрасываем страничный кэш
+const afterReviewChange = () => async (response) => {
+    invalidatePageCache(['/reviews'])
+    return response
 }
 
 // пишем в changeHistory только успешные изменения: кто, когда, какую запись и что с ней сделал
@@ -525,17 +540,17 @@ export const adminJs = new AdminJS({
                     edit: {
                         isAccessible: promoEditors.isAccessible,
                         component: Components.DealerEdit,
-                        after: logChange('dealer', 'update'),
+                        after: afterDealerChange('update'),
                     },
                     // просмотр карточки доступен менеджеру; остальным клик открывает редактирование
                     show: managerOnly,
                     new: {
                         ...promoEditors,
-                        after: logChange('dealer', 'create'),
+                        after: afterDealerChange('create'),
                     },
                     delete: {
                         ...promoEditors,
-                        after: logChange('dealer', 'delete'),
+                        after: afterDealerChange('delete'),
                     },
                     bulkDelete: noBulkActions,
                     // вызывается кнопкой загрузки фото из DealerEdit, в интерфейсе не показывается
@@ -697,6 +712,7 @@ export const adminJs = new AdminJS({
                     // оператор меняет переключатель «Опубликован» и может ответить от компании
                     edit: {
                         ...promoEditors,
+                        after: afterReviewChange('update'),
                         before: async (request) => {
                             const answer = String(request.payload?.answer ?? '').trim()
                             const dateAnswer = String(request.payload?.dateAnswer ?? '').trim()
@@ -710,7 +726,7 @@ export const adminJs = new AdminJS({
                             return request
                         },
                     },
-                    delete: {...promoEditors},
+                    delete: {...promoEditors, after: afterReviewChange('delete')},
                     bulkDelete: noBulkActions,
                 },
                 properties: {

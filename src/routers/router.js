@@ -42,6 +42,44 @@ class MulterConfig {
 const upload = MulterConfig.getUpload();
 
 
+const API_CACHE_RULES = {
+    '/getList': 'public, max-age=60, stale-while-revalidate=300',
+    '/getListCount': 'public, max-age=300, stale-while-revalidate=3600',
+    '/getSpecials': 'public, max-age=3600, stale-while-revalidate=86400',
+    '/getLatestCarArrivials': 'public, max-age=3600, stale-while-revalidate=86400',
+    '/getAutoByParams': 'public, max-age=300, stale-while-revalidate=3600',
+    '/getCarCount': 'public, max-age=300, stale-while-revalidate=3600',
+    '/getModelList': 'public, max-age=3600, stale-while-revalidate=86400',
+    '/getCities': 'public, max-age=3600, stale-while-revalidate=86400',
+    '/getGearboxTypes': 'public, max-age=3600, stale-while-revalidate=86400',
+    '/getEngineTypes': 'public, max-age=3600, stale-while-revalidate=86400',
+    '/getDriveTypes': 'public, max-age=3600, stale-while-revalidate=86400',
+    '/getWheelTypes': 'public, max-age=3600, stale-while-revalidate=86400',
+    '/getBodyTypes': 'public, max-age=3600, stale-while-revalidate=86400',
+    '/getColorList': 'public, max-age=3600, stale-while-revalidate=86400',
+    '/getYearGap': 'public, max-age=3600, stale-while-revalidate=86400',
+    '/getExistingCarIds': 'public, max-age=60, stale-while-revalidate=300',
+    '/getFilterData': 'public, max-age=3600, stale-while-revalidate=86400',
+    '/getMainBanners': 'public, max-age=30, stale-while-revalidate=120',
+    '/getActiveBanners': 'public, max-age=30, stale-while-revalidate=120',
+    '/getDealers': 'public, max-age=300, stale-while-revalidate=3600',
+}
+
+router.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next()
+    const cacheControl = API_CACHE_RULES[req.path]
+    if (!cacheControl) return next()
+    res.vary('Accept-Encoding')
+    // ошибки не должны попадать в HTTP-кэш браузера и прокси
+    const originalSend = res.send
+    res.send = function (body) {
+        if (this.statusCode >= 200 && this.statusCode < 400) this.setHeader('Cache-Control', cacheControl)
+        else this.removeHeader('Cache-Control')
+        return originalSend.call(this, body)
+    }
+    next()
+})
+
 router.get('/getList', Controllers.getList)
 router.get('/getListCount', Controllers.getListCount) // только totalCount по тем же фильтрам (счётчик на главной)
 router.get('/getSpecials', Controllers.getSpecials) // Специальные предложения, по городу, их 5 последних в диапазоне цен от 400 до 800 тыс. руб. (для главной страницы)
@@ -49,6 +87,7 @@ router.get('/getLatestCarArrivials', Controllers.getLatestCarArrivials) // Св�
 router.get('/getAutoByParams', Controllers.getAutoByParams)
 router.get('/getCarCount', Controllers.getCarCount) // вместо getBrandList можно использовать
 // router.get('/getBrandList', Controllers.getBrandList)
+router.get('/getFilterData', Controllers.getFilterData) // справочники фильтра одним запросом
 router.get('/getModelList', Controllers.getModelList)
 router.get('/getCities', Controllers.getCities)
 router.get('/getGearboxTypes', Controllers.getGearboxTypes)

@@ -34,7 +34,7 @@ function normalizeDictionaryAutoType(autoType) {
 }
 
 function cloneDictionary(value) {
-    if (Array.isArray(value)) return value.map(item => ({...item}))
+    if (Array.isArray(value)) return value.map(item => item && typeof item === 'object' ? {...item} : item)
     return value && typeof value === 'object' ? {...value} : value
 }
 
@@ -747,24 +747,26 @@ class CityListService {
 
 
     async getCitiesFromACar(autoType) {
-        const db = global.db
-        try {
-            // Query the a_car table for distinct cities
-            // language=SQLite
-            const cityResults = await db.all(`
-                SELECT DISTINCT prop_city as city
-                FROM a_car
-                WHERE prop_city IS NOT NULL
-                  AND prop_city != ''${autoTypeSql(autoType)}
+        return getCachedDictionary('cities', autoType, async () => {
+            const db = global.db
+            try {
+                // Query the a_car table for distinct cities
+                // language=SQLite
+                const cityResults = await db.all(`
+                    SELECT DISTINCT prop_city as city
+                    FROM a_car
+                    WHERE prop_city IS NOT NULL
+                      AND prop_city != ''${autoTypeSql(autoType)}
 --                 ORDER BY prop_city ASC
-            `);
+                `);
 
-            // Extract just the city names from the results
-            return cityResults.map(result => result.city);
-        } catch (error) {
-            console.error('Error retrieving cities from a_car table:', error.message);
-            throw error;
-        }
+                // Extract just the city names from the results
+                return cityResults.map(result => result.city);
+            } catch (error) {
+                console.error('Error retrieving cities from a_car table:', error.message);
+                throw error;
+            }
+        })
     }
 
     async getGearboxTypes(autoType) {

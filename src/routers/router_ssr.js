@@ -41,6 +41,8 @@ import GetListService from "../API/GetListService.js";
 import {getCitiesCacheStats, resetCitiesCache} from "./router_buyout.js";
 import {sendGone} from '../shared/gonePage.js'
 import {compressVariants, sendCacheable, weakEtag} from '../shared/httpCache.js'
+import {resetBrandRedirectCache} from '../xml_import/Controllers.js'
+import {clearPromoPageCache, onPromoCacheClear} from '../clientBaza/promo/generationPagesForPromo.js'
 // import {seoRedirects} from "./htaccess_middleware.js"
 
 const router = new Router()
@@ -1666,12 +1668,12 @@ router.get('/cars/:brand([^/]+)/:model/:linkId', withPageCache(carAlone)); // С
 router.get('/cars/:brand([^/]+)/:model([^/]+)', withPageCache(carsList));  // /cars/kia/rio
 //http://localhost:3000/cars/Chevrolet/Camaro/2021-Tver-3250000-66525km
 
-router.get('/buyout', buyoutPage);
+router.get('/buyout', withPageCache(buyoutPage));
 
-router.get('/brands', brandsPage);                          // Все марки: новые и с пробегом
+router.get('/brands', withPageCache(brandsPage));                          // Все марки: новые и с пробегом
 
-router.get('/contacts', contactsPage);                         // Контакты: список дилерских центров
-router.get('/contacts/:slug', dealerPage);                  // Страница дилерского центра (контакты)
+router.get('/contacts', withPageCache(contactsPage));                         // Контакты: список дилерских центров
+router.get('/contacts/:slug', withPageCache(dealerPage));                  // Страница дилерского центра (контакты)
 
 router.get('/news', withPageCache(newsList));                              // Список статей из базы
 router.get('/news/:id(\\d+)', withPageCache(newsPage));                    // Статья из базы
@@ -1679,11 +1681,11 @@ router.get('/blog', withPageCache(blogList));                              // Б
 router.get('/blog/:section(obzory|sravneniya|gaidy)', withPageCache(blogSection)); // Раздел блога
 router.get('/blog/:slug([a-z0-9-]+)', withPageCache(blogPage));            // Статья блога
 
-router.get('/documents', documentsPage);                    // Документы из базы (и /documents/ тоже)
+router.get('/documents', withPageCache(documentsPage));                    // Документы из базы (и /documents/ тоже)
 
-router.get('/reviews', reviewsPage);                        // Отзывы с внешних площадок (и /reviews/ тоже)
+router.get('/reviews', withPageCache(reviewsPage));                        // Отзывы с внешних площадок (и /reviews/ тоже)
 
-router.get('/promo', promoList);                            // Список активных акций из базы (и /promo/ тоже)
+router.get('/promo', withPageCache(promoList));                            // Список активных акций из базы (и /promo/ тоже)
 
 // личные страницы городов: /kazan, /tver. Всё остальное (статика, админка) отдаём дальше.
 // в path-to-regexp 0.1.13 звёздочка внутри инлайн-группы ломает захват, поэтому {0,63} вместо *
@@ -1802,6 +1804,19 @@ function sendCachedPage(req, res, entry) {
     res.type('html').send(entry.html)
 }
 
+export function invalidatePageCache(prefixes) {
+    const list = Array.isArray(prefixes) ? prefixes : [prefixes]
+    let removed = 0
+    for (const key of [...pageHtmlCache.keys()]) {
+        if (!list.some(prefix => key.startsWith(prefix))) continue
+        removeCachedPage(key)
+        removed++
+    }
+    return removed
+}
+
+onPromoCacheClear(() => invalidatePageCache(['/promo/']))
+
 // рекламные метки не меняют контент: не плодим из-за них отдельные копии HTML
 const TRACKING_QUERY_KEYS = new Set([
     'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content',
@@ -1895,11 +1910,22 @@ function withPageCache(handler) {
             }
             return originalSend.call(this, body)
         }
+        // если обработчик отдал редирект/404/next, не оставляем других ждать pending
+        const cleanupPending = (entry = null) => {
+            if (res.send !== originalSend) res.send = originalSend
+            finishPending(entry)
+        }
+        const originalRedirect = res.redirect
+        res.redirect = function (...args) {
+            cleanupPending(null)
+            return originalRedirect.apply(this, args)
+        }
+        res.once('finish', () => cleanupPending(null))
+        res.once('close', () => cleanupPending(null))
         // если обработчик не наш (отдал next()), возвращаем res.send как было,
         // чтобы не закэшировать ответ следующего маршрута под этим ключом
         const restoreAndNext = (error) => {
-            res.send = originalSend
-            finishPending(null)
+            cleanupPending(null)
             return next(error)
         }
         try {
@@ -1982,6 +2008,8 @@ export function resetSsrCaches() {
     A_car.resetAggregateCache()
     GetListService.resetResultCache()
     resetCitiesCache()
+    resetBrandRedirectCache()
+    clearPromoPageCache()
     reloadCatalogVisibility()
 }
 
@@ -4001,6 +4029,12 @@ export function warmPublicPagesCache(app, {log = false, notify = false} = {}) {
             {cacheKey: pageKey('/cars'), urlPath: '/cars', handler: carsList, params: {}},
             {cacheKey: pageKey('/cars/new'), urlPath: '/cars/new', handler: carsList, params: {autoType: 'new'}},
             {cacheKey: pageKey('/cars/used'), urlPath: '/cars/used', handler: carsList, params: {autoType: 'used'}},
+            {cacheKey: pageKey('/promo/'), urlPath: '/promo/', handler: promoList, params: {}},
+            {cacheKey: pageKey('/documents/'), urlPath: '/documents/', handler: documentsPage, params: {}},
+            {cacheKey: pageKey('/reviews/'), urlPath: '/reviews/', handler: reviewsPage, params: {}},
+            {cacheKey: pageKey('/contacts/'), urlPath: '/contacts/', handler: contactsPage, params: {}},
+            {cacheKey: pageKey('/brands'), urlPath: '/brands', handler: brandsPage, params: {}},
+            {cacheKey: pageKey('/buyout'), urlPath: '/buyout', handler: buyoutPage, params: {}},
             ...cityLinks.slice(0, PREWARM_TOP_CITY_CATALOGS).map((link) => ({
                 cacheKey: pageKey('/cars/' + link.slug),
                 urlPath: '/cars/' + link.slug,

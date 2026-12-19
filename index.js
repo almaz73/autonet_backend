@@ -304,7 +304,7 @@ app.use('/api', router_buyout); // интеграция с внутренним 
 
 app.use(async (req, res, next) => {
     // console.log('req = ', req.url) // вот тут динамические страницы
-    if (req.url.includes('/promo/') && !req.url.includes('/st/')) return generationPagesForPromo(res, req.url)      // отдаем промоакции
+    if (req.url.includes('/promo/') && !req.url.includes('/st/')) return generationPagesForPromo(res, req.url, req)      // отдаем промоакции
     // открываем страницу cars или бренды; ответ уже отправлен — не доходим до 404
     if (!req.url.includes('/pub_auto/') && await Controllers.redirectBrand(req.url, res)) return
 

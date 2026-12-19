@@ -8,6 +8,8 @@ import PreparePhotoService from "./PreparePhotoService.js";
 import {Worker} from 'worker_threads';
 import {transliterate, Version} from "../constants.js";
 
+const BRAND_REDIRECT_TTL = 5 * 60 * 60 * 1000
+
 class Controllers {
     async test(req, res) {
         try {
@@ -196,6 +198,8 @@ class Controllers {
     }
 
     listBrands = []
+    brandsLoadedAt = 0
+    brandsPending = null
 
     brandSlug(name) {
         return transliterate(String(name ?? ''))
@@ -204,13 +208,40 @@ class Controllers {
             .replace(/^-+|-+$/g, '')
     }
 
+    async loadListBrandsForRedirect() {
+        if (this.listBrands.length && Date.now() - this.brandsLoadedAt < BRAND_REDIRECT_TTL) {
+            return this.listBrands
+        }
+        if (!this.brandsPending) {
+            const pending = this.getListBrands()
+                .then(items => {
+                    const brands = items
+                        .map(item => String(item.name ?? '').toUpperCase())
+                        .filter(Boolean)
+                    if (brands.length) {
+                        this.listBrands = brands
+                        this.brandsLoadedAt = Date.now()
+                    }
+                    return brands
+                })
+                .finally(() => {
+                    if (this.brandsPending === pending) this.brandsPending = null
+                })
+            this.brandsPending = pending
+        }
+        return this.brandsPending
+    }
+
     async redirectBrand(val, res) {
-        if (!this.listBrands.length) {
-            this.listBrands = await this.getListBrands()
-            this.listBrands = this.listBrands.map(item => item.name.toUpperCase())
+        let brands
+        try {
+            brands = await this.loadListBrandsForRedirect()
+        } catch (error) {
+            console.error('Error loading brands for redirect:', error.message)
+            return false
         }
 
-        let brand = this.listBrands.find(el => val.toUpperCase().includes(el))
+        let brand = brands.find(el => val.toUpperCase().includes(el))
         if (brand) {
             res.redirect(301, `/cars/${this.brandSlug(brand)}`)
             return true
@@ -253,6 +284,26 @@ class Controllers {
                 })))
         } catch (error) {
             console.error('Error getModelList:', error);
+            res.status(500).json({error: error.message});
+        }
+    }
+
+    async getFilterData(req, res) {
+        try {
+            const autoType = req.query.autoType === 'new' || req.query.autoType === 'used' ? req.query.autoType : ''
+            const [carCount, cities, gearboxTypes, engineTypes, driveTypes, wheelTypes, bodyTypes, colors] = await Promise.all([
+                A_car.getCarCount(),
+                A_car.getCitiesFromACar(autoType),
+                A_car.getGearboxTypes(autoType),
+                A_car.getEngineTypes(autoType),
+                A_car.getDriveTypes(autoType),
+                A_car.getWheelTypes(autoType),
+                A_car.getBodyTypes(autoType),
+                A_car.getColorList(autoType),
+            ])
+            res.json({carCount, cities, gearboxTypes, engineTypes, driveTypes, wheelTypes, bodyTypes, colors})
+        } catch (error) {
+            console.error('Error getFilterData:', error);
             res.status(500).json({error: error.message});
         }
     }
@@ -508,4 +559,12 @@ class Controllers {
 
 
 }
-export default new Controllers();
+const controllers = new Controllers()
+
+export function resetBrandRedirectCache() {
+    controllers.listBrands = []
+    controllers.brandsLoadedAt = 0
+    controllers.brandsPending = null
+}
+
+export default controllers;
