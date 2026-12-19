@@ -238,7 +238,13 @@ async function getLandingContext() {
         const name = String(row.city || '').trim()
         if (!name || name === 'Россия' || name === 'Все') continue
         const slug = catalogSlug(name)
-        if (slug) cities.set(slug, {slug, name, count: Number(row.count) || 0})
+        if (slug) cities.set(slug, {
+            slug,
+            name,
+            count: Number(row.count) || 0,
+            newCount: Number(row.newCount) || 0,
+            usedCount: Number(row.usedCount) || 0
+        })
     }
     const bodies = new Map()
     for (const row of bodyRows) {
@@ -2226,29 +2232,55 @@ async function cityPage(req, res, next) {
         const priceTo = Number(stats && stats.priceTo) || 0
         const yearFrom = Number(stats && stats.yearFrom) || 0
         const yearTo = Number(stats && stats.yearTo) || 0
+        const newCount = Number(stats && stats.newCount) || Number(city.newCount) || 0
+        const usedCount = Number(stats && stats.usedCount) || Number(city.usedCount) || 0
+        const onlyNew = newCount > 0 && usedCount === 0
+        const mixedStock = newCount > 0 && usedCount > 0
 
         const prepositional = cityIn(city.name)
         const countText = `${formatPrice(total)} ${pluralCars(total)}`
+        const newCountText = `${formatPrice(newCount)} ${pluralNewCars(newCount)}`
+        const usedCountText = `${formatPrice(usedCount)} ${pluralCars(usedCount)} с пробегом`
+        const stockInPhrase = onlyNew
+            ? `${newCountText} в наличии`
+            : mixedStock
+                ? `${countText} в наличии (${newCountText} и ${usedCountText})`
+                : `${usedCountText} в наличии`
         const priceRange = priceFrom && priceTo
             ? `, цены от ${formatPrice(priceFrom)} до ${formatPrice(priceTo)} ₽`
             : priceFrom ? `, цены от ${formatPrice(priceFrom)} ₽` : ''
-        const yearRange = yearFrom && yearTo ? `, ${yearFrom}–${yearTo} г.в` : ''
+        const yearRange = yearFrom && yearTo
+            ? yearFrom === yearTo ? `, ${yearFrom} г.в` : `, ${yearFrom}–${yearTo} г.в`
+            : ''
 
-        const h1 = `Автомобили с пробегом ${prepositional}`
+        const h1 = onlyNew
+            ? `Новые автомобили ${prepositional}`
+            : mixedStock
+                ? `Новые и подержанные автомобили ${prepositional}`
+                : `Автомобили с пробегом ${prepositional}`
         const firstDealer = dealerViews[0] || null
+        const dealerPhone = firstDealer && firstDealer.tels.length ? firstDealer.tels[0].value : ''
         // заголовок и описание повторяют H1 и ведут к тем же фактам, что на странице:
         // город, количество, цены, годы и адрес дилерского центра
         const title = total
             ? `${h1}: ${countText} в наличии${priceFrom ? ', цены от ' + formatPrice(priceFrom) + ' ₽' : ''} — автосалон Автосеть.РФ`
             : `${h1} — автосалон Автосеть.РФ`
         const description = total
-            ? `Автосалон Автосеть.РФ ${prepositional}: ${countText} с пробегом в наличии${priceRange}${yearRange}.`
+            ? `Автосалон Автосеть.РФ ${prepositional}: ${stockInPhrase}${priceRange}${yearRange}.`
                 + (firstDealer && firstDealer.addressText ? ` Адрес: ${firstDealer.addressText}.` : '')
-                + ' Проверка юридической чистоты, кредит и трейд-ин. ☎ 8-800-500-11-56.'
-            : `Автосалон Автосеть.РФ ${prepositional}: проверенные автомобили с пробегом, кредит и трейд-ин. ☎ 8-800-500-11-56.`
+                + ` ${onlyNew ? 'Проверка документов' : 'Проверка юридической чистоты'}, кредит и трейд-ин. ☎ 8-800-500-11-56.`
+            : `Автосалон Автосеть.РФ ${prepositional}: `
+                + `${onlyNew ? 'новые автомобили' : mixedStock ? 'новые и подержанные автомобили' : 'проверенные автомобили с пробегом'}, `
+                + 'кредит и трейд-ин. ☎ 8-800-500-11-56.'
 
-        const keywords = `купить авто с пробегом ${prepositional}, автосалон ${city.name}, `
-            + `автомобили с пробегом ${city.name}, авто в наличии ${city.name}`
+        const keywords = onlyNew
+            ? `купить новый автомобиль ${prepositional}, автосалон ${city.name}, `
+                + `новые автомобили ${city.name}, авто в наличии ${city.name}`
+            : mixedStock
+                ? `купить новый автомобиль и авто с пробегом ${prepositional}, автосалон ${city.name}, `
+                    + `новые и подержанные автомобили ${city.name}, авто в наличии ${city.name}`
+                : `купить авто с пробегом ${prepositional}, автосалон ${city.name}, `
+                    + `автомобили с пробегом ${city.name}, авто в наличии ${city.name}`
 
         const carsView = buildCarsView(cars.items)
         const brandLinks = brandRows.map(row => {
@@ -2272,20 +2304,82 @@ async function cityPage(req, res, next) {
                 .filter(block => block.title !== 'Другие города')
             : []
 
-        const vitrinaName = `Автомобили ${prepositional} в наличии`
-        const introText = `В автосалоне Автосеть.РФ ${prepositional} ${countText} с пробегом`
-            + `${priceRange}${yearRange}. Все автомобили проходят проверку и предпродажную подготовку.`
+        const stockNote = onlyNew
+            ? 'Все автомобили новые, без пробега, проходят проверку документов и предпродажную подготовку.'
+            : mixedStock
+                ? 'Новые автомобили продаются без пробега, а автомобили с пробегом проходят проверку и предпродажную подготовку.'
+                : 'Все автомобили проходят проверку и предпродажную подготовку.'
+        const vitrinaName = onlyNew
+            ? `Новые автомобили ${prepositional} в наличии`
+            : mixedStock
+                ? `Новые и подержанные автомобили ${prepositional} в наличии`
+                : `Автомобили с пробегом ${prepositional} в наличии`
+        const introText = `В автосалоне Автосеть.РФ ${prepositional} ${stockInPhrase}${priceRange}${yearRange}. ${stockNote}`
 
         const brandNames = brandLinks.slice(0, 8).map(brand => brand.name).join(', ')
-        const seoText1 = `Автосалон Автосеть.РФ ${prepositional} предлагает ${countText} с пробегом`
+        const seoText1 = `Автосалон Автосеть.РФ ${prepositional} предлагает ${stockInPhrase}`
             + `${priceRange}${yearRange}. В наличии `
             + (brandNames ? `такие марки, как ${brandNames}` : 'популярные марки и модели')
-            + '. Купить автомобиль можно за наличные, в кредит или по программе трейд-ин: '
+            + '. Мы помогаем выбрать автомобиль под бюджет и оформить сделку в день обращения: '
+            + 'можно купить за наличные, в кредит или по программе трейд-ин — '
             + 'старый автомобиль примем в зачёт стоимости нового.'
-        const seoText2 = 'Каждый автомобиль в каталоге проходит юридическую проверку и комплексную диагностику. '
+        const seoText2 = (onlyNew
+            ? 'Новые автомобили продаются без пробега и проходят проверку документов и предпродажную подготовку. '
+            : mixedStock
+                ? 'Новые автомобили продаются без пробега, а каждый автомобиль с пробегом проходит '
+                    + 'юридическую проверку, комплексную диагностику и предпродажную подготовку. '
+                : 'Каждый автомобиль в каталоге проходит юридическую проверку, комплексную диагностику '
+                    + 'и предпродажную подготовку. ')
             + `Приезжайте в дилерский центр ${prepositional}, чтобы осмотреть автомобиль и оформить сделку`
-            + (firstDealer && firstDealer.tels.length ? `, или позвоните по телефону ${firstDealer.tels[0].value}` : '')
-            + '. Полный каталог с фильтрами по марке, кузову и цене доступен на отдельной странице.'
+            + (dealerPhone ? `, или позвоните по телефону ${dealerPhone}` : '')
+            + '. Полный каталог с фильтрами по марке, кузову, коробке передач и цене доступен на отдельной странице.'
+
+        const faqStockSummary = onlyNew
+            ? `${newCountText} в наличии${priceRange}${yearRange}. `
+                + 'Каждый автомобиль новый, без пробега, проходит проверку документов и предпродажную подготовку.'
+            : mixedStock
+                ? `${countText} в наличии (${newCountText} и ${usedCountText})${priceRange}${yearRange}. `
+                    + 'Новые автомобили продаются без пробега, а автомобили с пробегом проходят '
+                    + 'юридическую проверку и диагностику.'
+                : `${usedCountText} в наличии${priceRange}${yearRange}. `
+                    + 'Каждый автомобиль перед продажей проходит юридическую проверку и диагностику.'
+        const faqCheckQuestion = onlyNew
+            ? `Как проверяют новые автомобили ${prepositional}?`
+            : mixedStock
+                ? `Как проверяют автомобили перед продажей ${prepositional}?`
+                : `Как проверяют автомобили с пробегом ${prepositional}?`
+        const faqCheckSummary = onlyNew
+            ? 'Перед продажей новые автомобили проходят проверку документов и предпродажную подготовку. '
+            : mixedStock
+                ? 'Новые автомобили проходят проверку документов и предпродажную подготовку, а автомобили '
+                    + 'с пробегом — юридическую проверку документов и истории, комплексную диагностику '
+                    + 'и предпродажную подготовку. '
+                : 'Перед продажей каждый автомобиль проходит юридическую проверку документов и истории, '
+                    + 'комплексную диагностику и предпродажную подготовку. '
+        const faqItems = [
+            {
+                question: `Почему выбирают Автосеть.РФ ${prepositional}?`,
+                answer: `В автосалоне Автосеть.РФ ${prepositional} ${faqStockSummary} `
+                    + 'Здесь можно осмотреть автомобиль, сравнить комплектации и оформить покупку на месте: '
+                    + 'за наличные, в кредит или по трейд-ин.',
+            },
+            {
+                question: `Доступен ли автокредит ${prepositional}?`,
+                answer: 'Да, автомобили из каталога можно купить в кредит или рассрочку, а также за наличные. '
+                    + 'Мы сотрудничаем с несколькими банками-партнёрами, поэтому поможем подобрать подходящую '
+                    + 'программу, рассчитать ежемесячный платёж и подготовить документы. '
+                    + 'Для покупки также доступна программа трейд-ин.',
+            },
+            {
+                question: faqCheckQuestion,
+                answer: faqCheckSummary
+                    + 'При осмотре в дилерском центре можно задать специалистам вопросы о состоянии машины '
+                    + 'и комплектации'
+                    + (dealerPhone ? `, а также записаться на осмотр по телефону ${dealerPhone}` : '')
+                    + '.',
+            },
+        ]
+        const faqSchemaJson = buildFaqSchema(faqItems)
 
         const allCityLinks = await getCityLinks().catch(() => [])
         const otherCities = allCityLinks.filter((link) => link.slug !== city.slug)
@@ -2340,6 +2434,8 @@ async function cityPage(req, res, next) {
             otherCities,
             seoText1,
             seoText2,
+            faqItems,
+            faqSchemaJson,
             breadcrumbSchemaJson,
             carsSchemaJson,
             dealerSchemas,
@@ -2935,19 +3031,35 @@ async function renderCarsLanding(res, req, landing) {
     })
 
     const carView = buildCarsView(carList.items)
-    const carCondition = autoType === 'new' ? 'новые' : 'с пробегом'
     const cityName = landing.city ? landing.city.name : ''
     const cityLabel = cityName ? ' ' + cityIn(cityName) : ''
     const priceLabel = landing.price ? ' ' + landing.price.label : ''
     const countText = `${formatPrice(carList.totalCount)} ${pluralCars(carList.totalCount)} в наличии`
 
+    const cityStock = landing.city
+        ? (await getLandingContext().catch(() => null))?.cities.get(landing.city.slug)
+        : null
+    const cityStockNew = Number(cityStock && cityStock.newCount) || 0
+    const cityStockUsed = Number(cityStock && cityStock.usedCount) || 0
+    const isNewView = autoType === 'new' || (!autoType && cityStockNew > 0 && cityStockUsed === 0)
+    const isMixedView = !autoType && cityStockNew > 0 && cityStockUsed > 0
+
     let vitrinaName
     if (landing.gearbox) {
         vitrinaName = `Автомобили ${landing.gearbox.phrase}${cityLabel}`
     } else if (landing.body) {
-        vitrinaName = `${landing.body.plural} ${carCondition}${cityLabel}${priceLabel}`
+        const bodyName = landing.body.plural.toLowerCase()
+        vitrinaName = isNewView
+            ? `Новые ${bodyName}${cityLabel}${priceLabel}`
+            : isMixedView
+                ? `Новые и подержанные ${bodyName}${cityLabel}${priceLabel}`
+                : `${landing.body.plural} с пробегом${cityLabel}${priceLabel}`
+    } else if (isNewView) {
+        vitrinaName = `Новые автомобили${cityLabel}${priceLabel}`
+    } else if (isMixedView) {
+        vitrinaName = `Новые и подержанные автомобили${cityLabel}${priceLabel}`
     } else {
-        vitrinaName = `Автомобили ${carCondition}${cityLabel}${priceLabel}`
+        vitrinaName = `Автомобили с пробегом${cityLabel}${priceLabel}`
     }
 
     const pageSuffix = pageNumber > 0 ? ` — страница ${pageNumber + 1}` : ''
@@ -2955,9 +3067,16 @@ async function renderCarsLanding(res, req, landing) {
     if (landing.gearbox) {
         title = `Автомобили ${landing.gearbox.phrase}${cityLabel} — ${countText}`
     } else if (landing.body) {
-        title = `Купить ${landing.body.plural.toLowerCase()} ${carCondition}${cityLabel}${priceLabel} — ${countText}`
+        const bodyName = landing.body.plural.toLowerCase()
+        title = isNewView
+            ? `Купить новые ${bodyName}${cityLabel}${priceLabel} — ${countText}`
+            : isMixedView
+                ? `Купить новые и подержанные ${bodyName}${cityLabel}${priceLabel} — ${countText}`
+                : `Купить ${bodyName} с пробегом${cityLabel}${priceLabel} — ${countText}`
+    } else if (isNewView || isMixedView) {
+        title = `${vitrinaName} — ${countText}`
     } else {
-        title = `Автомобили ${carCondition}${cityLabel}${priceLabel} — ${countText}`
+        title = `Автомобили с пробегом${cityLabel}${priceLabel} — ${countText}`
     }
     title = title.replace(/\.$/, '') + pageSuffix
     const description = `${vitrinaName}: ${countText}. Цены, фото и характеристики, проверенные авто в автосалонах Автосеть.РФ. ☎ 8-800-500-11-56.`
@@ -3081,6 +3200,16 @@ function pluralCars(count) {
     if (mod10 === 1 && mod100 !== 11) return 'автомобиль'
     if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'автомобиля'
     return 'автомобилей'
+}
+
+// «1 новый автомобиль», «2 новых автомобиля», «5 новых автомобилей»
+function pluralNewCars(count) {
+    const n = Math.abs(Number(count) || 0)
+    const mod10 = n % 10
+    const mod100 = n % 100
+    if (mod10 === 1 && mod100 !== 11) return 'новый автомобиль'
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'новых автомобиля'
+    return 'новых автомобилей'
 }
 
 // повторяет prepareCars + createNode из src/js/filter, чтобы SSR и клиент давали одинаковую вёрстку
@@ -3702,6 +3831,23 @@ function buildCarSchema(car, url) {
     }
 
     // '<' экранируем, чтобы данные не могли закрыть тег script
+    return JSON.stringify(schema).replaceAll('<', '\\u003c')
+}
+
+function buildFaqSchema(items) {
+    if (!items || !items.length) return ''
+    const schema = {
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        mainEntity: items.map(item => ({
+            '@type': 'Question',
+            name: item.question,
+            acceptedAnswer: {
+                '@type': 'Answer',
+                text: item.answer,
+            },
+        })),
+    }
     return JSON.stringify(schema).replaceAll('<', '\\u003c')
 }
 

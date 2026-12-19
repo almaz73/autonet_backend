@@ -209,6 +209,20 @@
     <br><br>
     <% } %>
 
+    <% if (faqItems.length) { %>
+    <section class='container city-page__faq'>
+        <h2>Частые вопросы об автосалоне <%= prepositional %></h2>
+        <div class='city-faq'>
+            <% faqItems.forEach(function(item) { %>
+            <details class='city-faq__item'>
+                <summary><%= item.question %></summary>
+                <p><%= item.answer %></p>
+            </details>
+            <% }); %>
+        </div>
+    </section>
+    <% } %>
+
 </main>
 
 <%- include('partials/footer') %>
@@ -221,6 +235,9 @@
 <script type="application/ld+json"><%- breadcrumbSchemaJson %></script>
 <% if (carsSchemaJson) { %>
 <script type="application/ld+json"><%- carsSchemaJson %></script>
+<% } %>
+<% if (faqSchemaJson) { %>
+<script type="application/ld+json"><%- faqSchemaJson %></script>
 <% } %>
 <% dealerSchemas.forEach(function(schema) { %>
 <script type="application/ld+json"><%- schema %></script>

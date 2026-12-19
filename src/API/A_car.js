@@ -528,7 +528,9 @@ class CityListService {
         try {
             // language=SQLite
             return await db.all(`
-                SELECT prop_city as city, COUNT(*) as count
+                SELECT prop_city as city, COUNT(*) as count,
+                       SUM(CASE WHEN COALESCE(old, 1) = 0 THEN 1 ELSE 0 END) as newCount,
+                       SUM(CASE WHEN COALESCE(old, 1) = 1 THEN 1 ELSE 0 END) as usedCount
                 FROM a_car
                 WHERE prop_city IS NOT NULL
                   AND prop_city != ''
@@ -547,6 +549,8 @@ class CityListService {
             // language=SQLite
             return await db.get(`
                 SELECT COUNT(*) as count,
+                       SUM(CASE WHEN COALESCE(old, 1) = 0 THEN 1 ELSE 0 END) as newCount,
+                       SUM(CASE WHEN COALESCE(old, 1) = 1 THEN 1 ELSE 0 END) as usedCount,
                        MIN(CASE WHEN price > 0 THEN price END) as priceFrom,
                        MAX(CASE WHEN price > 0 THEN price END) as priceTo,
                        MIN(CASE WHEN prop_year > 0 THEN prop_year END) as yearFrom,
