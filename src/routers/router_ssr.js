@@ -221,6 +221,8 @@ let landingContextAt = 0
 // посадочные зависят только от БД: сбрасываются resetSsrCaches после публикации,
 // 5 часов — запасной TTL
 const LANDING_CACHE_TTL = 5 * 60 * 60 * 1000
+// модели и города бренда для обратного порядка /cars/<city>/<brand>/<model>
+let brandModelDataCache = new Map()
 
 // словарь известных городов, кузовов и брендов: по нему разбираем ЧПУ и строим ссылки
 async function getLandingContext() {
@@ -243,11 +245,14 @@ async function getLandingContext() {
         if (info.slug && info.title) bodies.set(info.slug, info)
     }
     const brandSlugs = new Set()
+    const brandNames = new Map()
     for (const row of brandRows) {
         const slug = brandSlug(row.name)
-        if (slug) brandSlugs.add(slug)
+        if (!slug) continue
+        brandSlugs.add(slug)
+        if (row.name) brandNames.set(slug, row.name)
     }
-    landingContext = {cities, bodies, brandSlugs}
+    landingContext = {cities, bodies, brandSlugs, brandNames}
     landingContextAt = Date.now()
     return landingContext
 }
@@ -447,16 +452,15 @@ function buildLandingLinkBlocks(landing, data) {
     return blocks
 }
 
-// страница посадочной, которой не хватило порога, отдаёт вес родителю
+// страница посадочной, которой не хватило порога, отдаёт вес родителю.
+// городской срез не ведём на /cars/<city>: его canonical указывает на /<city>,
+// поэтому скрытая городская посадочная отдаёт вес варианту без города.
 function landingParentPath(landing) {
-    const cityBase = landing.city ? '/cars/' + landing.city.slug : ''
-    if (landing.gearbox) return cityBase
     if (landing.body) {
-        const bodyBase = (cityBase || '/cars') + '/' + landing.body.slug
-        if (landing.price) return bodyBase
-        return cityBase || '/cars'
+        if (landing.city || landing.price) return '/cars/' + landing.body.slug
+        return '/cars'
     }
-    if (landing.price) return cityBase || '/cars'
+    if (landing.gearbox || landing.price) return '/cars'
     // город без уточнений: родитель — общий каталог, иначе получается 301-петля на себя
     return '/cars'
 }
@@ -494,16 +498,16 @@ async function parseLanding(req) {
             if (gearbox) return finish({city, gearbox, page}, parent)
             const price = PRICE_BY_SLUG.get(tail[0])
             if (price) return finish({city, price, page}, parent)
-            return {redirect: parent}
+            return {notFound: true}
         }
         if (tail.length === 2) {
             const body = ctx.bodies.get(tail[0])
             const price = PRICE_BY_SLUG.get(tail[1])
             if (body && price) return finish({city, body, price, page}, parent)
             if (body) return {redirect: parent + '/' + body.slug}
-            return {redirect: parent}
+            return {notFound: true}
         }
-        return {redirect: parent}
+        return {notFound: true}
     }
 
     const body = ctx.bodies.get(first)
@@ -1631,6 +1635,8 @@ router.get('/cars/:number(\\d+)/:city([a-z][a-z0-9-]*)/:brand([^/]+)/:autoType(u
 router.get('/cars/:number(\\d+)/:city([a-z][a-z0-9-]*)/:brand([^/]+)', withPageCache(carsCityBrand));
 router.get('/cars/:city([a-z][a-z0-9-]*)/:brand([^/]+)/:autoType(used|new)', withPageCache(carsCityBrand));
 router.get('/cars/:city([a-z][a-z0-9-]*)/:brand([^/]+)', withPageCache(carsCityBrand));
+// обратный порядок «город / марка / модель»: 301 на канон «марка / модель / город»
+router.get('/cars/:city([a-z][a-z0-9-]*)/:brand([^/]+)/:model([^/]+)', withPageCache(carsCityBrandModel));
 
 // тип авто канонически живёт последним сегментом пути: /cars/used, /cars/kia/used, /cars/2/kia/rio/used
 // маршруты регистрируем раньше общих: иначе «used» попадёт в город/модель
@@ -1649,6 +1655,7 @@ router.get('/cars/car.html', legacyCarPage);                // Старые сс
 router.get('/cars/:autoType(used|new)', withPageCache(carsList));
 router.get('/cars/:brand([^/]+)/:autoType(used|new)', withPageCache(carsList));
 router.get('/cars/:brand([^/]+)/:model([^/]+)/:autoType(used|new)', withPageCache(carsList));
+router.get('/cars/:city([a-z][a-z0-9-]*)/:brand([^/]+)/:model([^/]+)/:autoType(used|new)', withPageCache(carsCityBrandModel));
 router.get('/cars/:brand([^/]+)/:model([^/]+)/:city([a-z][a-z0-9-]*)/:autoType(used|new)', withPageCache(carsList));
 
 // фильтровые посадочные матрицы: /cars/kazan, /cars/kazan/crossover/do-2-mln, /cars/kazan/avtomat.
@@ -2004,6 +2011,7 @@ export function resetSsrCaches() {
     landingContext = null
     landingContextAt = 0
     landingLinkData = null
+    brandModelDataCache.clear()
     landingLinkDataAt = 0
     A_car.resetAggregateCache()
     GetListService.resetResultCache()
@@ -2849,6 +2857,10 @@ async function carsLanding(req, res, next) {
     if (req.path.length > 1 && req.path.endsWith('/')) {
         return res.redirect(301, req.path.replace(/\/+$/, '') + req.originalUrl.slice(req.path.length))
     }
+    if (landing.notFound) {
+        if (!res.headersSent) res.status(404).render('404', {confirm: ''})
+        return
+    }
     if (landing.redirect) return res.redirect(301, landing.redirect + req.originalUrl.slice(req.path.length))
     try {
         return await renderCarsLanding(res, req, landing)
@@ -3096,6 +3108,89 @@ function buildCarsView(items) {
     })
 }
 
+// данные бренда для обратного порядка /cars/<city>/<brand>/<model>: кластеры моделей и города
+async function getBrandModelData(brandDbName) {
+    const key = String(brandDbName || '').trim().toUpperCase()
+    const cached = brandModelDataCache.get(key)
+    if (cached && Date.now() - cached.at < LANDING_CACHE_TTL) return cached
+    const [modelCounts, cityRows, brandCities] = await Promise.all([
+        A_car.getModelCounts(brandDbName).catch(() => []),
+        A_car.getModelCityCounts(brandDbName).catch(() => []),
+        A_car.getBrandCityCounts(brandDbName).catch(() => [])
+    ])
+    const data = {
+        at: Date.now(),
+        index: buildModelClusters(modelCounts),
+        cityRows,
+        brandCities
+    }
+    brandModelDataCache.set(key, data)
+    return data
+}
+
+async function resolveCityBrandModelTarget(ctx, city, brandToken, modelToken, autoTypeSuffix = '') {
+    const brandCanonical = brandSlug(brandToken)
+    const brandDbName = ctx.brandNames.get(brandCanonical)
+    if (!brandDbName) return null
+    const data = await getBrandModelData(brandDbName)
+
+    const brandPath = `/cars/${brandCanonical}${autoTypeSuffix}`
+    const cityBrandRow = data.brandCities.find(row => String(row.city || '').trim().toUpperCase() === city.name.toUpperCase())
+    const cityBrandVisible = Boolean(cityBrandRow) && isCatalogPageVisible(
+        cityBrandPageKey(city.slug, brandCanonical),
+        Number(cityBrandRow.count) || 0,
+        LANDING_INITIAL_MIN_CARS
+    )
+    const cityBrandPath = `/cars/${city.slug}/${brandCanonical}${autoTypeSuffix}`
+
+    const cluster = findCluster(data.index, modelToken)
+    if (!cluster) return cityBrandVisible ? cityBrandPath : brandPath
+    const modelPath = `/cars/${brandCanonical}/${cluster.slug}`
+    if (!isCatalogPageVisible(modelPath, cluster.count, MODEL_INITIAL_MIN_CARS)) {
+        return cityBrandVisible ? cityBrandPath : brandPath
+    }
+    const inCity = clusterCityCounts(data.cityRows, cluster).get(city.slug)
+    if (inCity && isCatalogPageVisible(cityModelPageKey(brandCanonical, cluster.slug, city.slug), inCity.count, LANDING_INITIAL_MIN_CARS)) {
+        return `${modelPath}/${city.slug}${autoTypeSuffix}`
+    }
+    return `${modelPath}${autoTypeSuffix}`
+}
+
+// обратный порядок «город / марка / модель»: 301 на канон «марка / модель / город»,
+// а для неизвестной/тонкой модели — на ближайшую живую страницу, но не на /cars/<city>
+async function carsCityBrandModel(req, res, next) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next()
+    const ctx = await getLandingContext().catch(() => null)
+    if (!ctx) return next()
+    const city = ctx.cities.get(catalogSlug(decodePath(req.params.city || '')))
+    if (!city) return next()
+
+    const brandToken = decodePath(req.params.brand || '')
+    const brandCanonical = brandSlug(brandToken)
+    if (!ctx.brandNames.has(brandCanonical)) {
+        // город + кузов/КПП/цена — это посадочная, её разбирает carsLanding
+        const isLandingToken = ctx.bodies.has(brandCanonical)
+            || GEARBOX_BY_SLUG.has(brandCanonical)
+            || PRICE_BY_SLUG.has(brandCanonical)
+        if (isLandingToken) return next()
+        if (!res.headersSent) res.status(404).render('404', {confirm: ''})
+        return
+    }
+
+    const rawAutoType = typeof req.params.autoType === 'string' ? req.params.autoType : ''
+    let autoTypeValue = rawAutoType === 'new' || rawAutoType === 'used' ? rawAutoType : ''
+    const queryAutoType = typeof req.query.autoType === 'string' ? req.query.autoType.trim() : ''
+    if (!autoTypeValue && (queryAutoType === 'new' || queryAutoType === 'used')) autoTypeValue = queryAutoType
+    const autoTypeSuffix = autoTypeValue ? '/' + autoTypeValue : ''
+
+    const modelToken = decodePath(req.params.model || '')
+    const target = await resolveCityBrandModelTarget(ctx, city, brandToken, modelToken, autoTypeSuffix)
+    if (!target) return next()
+    const dropKeys = ['brand', 'city', 'modelId', 'model']
+    if (queryAutoType === 'new' || queryAutoType === 'used') dropKeys.push('autoType')
+    return redirectCars(res, req, target, dropKeys)
+}
+
 // /cars/<city>/<brand>/<N> — суффиксный номер страницы; канон — /cars/<N>/<city>/<brand>
 async function carsCityBrandPage(req, res, next) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next()
@@ -3146,8 +3241,8 @@ async function carsCityBrand(req, res, next) {
             || GEARBOX_BY_SLUG.has(secondToken)
             || PRICE_BY_SLUG.has(secondToken)
         if (isLandingToken) return next()
-        // неизвестная марка: городская страница остаётся родителем
-        return redirectCars(res, req, '/cars/' + city.slug, ['brand', 'city', 'modelId', 'model', 'autoType'])
+        if (!res.headersSent) res.status(404).render('404', {confirm: ''})
+        return
     }
 
     const pagePrefix = `/cars${pageNumber > 0 ? '/' + pageNumber : ''}`
@@ -3161,10 +3256,11 @@ async function carsCityBrand(req, res, next) {
         return redirectCars(res, req, canonicalPath, dropKeys)
     }
 
-    // в городе мало машин этой марки — отдельная посадочная не нужна
+    // в городе мало машин этой марки — отдельная посадочная не нужна,
+    // отдаём вес странице бренда, а не городскому срезу с canonical на /<city>
     const probe = await GetListService.getList({brand: brandDbName, city: city.name, limit: 1, offset: 0}).catch(() => null)
     if (!isCatalogPageVisible(cityBrandPageKey(city.slug, brandCanonical), probe?.totalCount || 0, LANDING_INITIAL_MIN_CARS)) {
-        return redirectCars(res, req, '/cars/' + city.slug, ['brand', 'city', 'modelId', 'model', 'autoType'])
+        return redirectCars(res, req, `/cars/${brandCanonical}${autoTypeSuffix}`, ['brand', 'city', 'modelId', 'model', 'autoType'])
     }
 
     const filters = {}
