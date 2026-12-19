@@ -286,7 +286,7 @@ export const adminJs = new AdminJS({
             },
         },
         {
-            // подписки на e-mail по сохранённым фильтрам каталога — только просмотр.
+            // подписки на e-mail по сохранённым фильтрам каталога; удалять может только суперадмин.
             // токен отписки и список отправленных id в админке не показываем
             resource: subscription,
             options: {
@@ -312,7 +312,7 @@ export const adminJs = new AdminJS({
                     search: withoutPromoManager,
                     new: {isAccessible: false, isVisible: false},
                     edit: {isAccessible: false, isVisible: false},
-                    delete: {isAccessible: false, isVisible: false},
+                    delete: superAdminOnly,
                     bulkDelete: noBulkActions,
                 },
                 properties: {

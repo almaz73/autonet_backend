@@ -1,0 +1,56 @@
+<article class="dealer-block<%= photoUrl ? ' dealer-block--photo' : '' %>"<% if (photoUrl) { %> style="background-image:url('<%= photoUrl %>')"<% } %><% if (pageUrl) { %> data-link="<%= pageUrl %>" role="link" tabindex="0"<% } %>>
+    <div class="dealer-block__body">
+        <div class="dealer-block__profile"><%= city %></div>
+        <a class="dealer-block__address" href="#" data-id="<%= dealer.id %>"><%- addressHtml %></a>
+        <% if (tels.length) { %>
+        <div class="dealer-block__phones">
+            <span class="dealer-block__label">Телефоны</span>
+            <% tels.forEach(function(tel) { %>
+            <a class="dealer-block__phone" href="<%= tel.href %>"><%= tel.value %></a>
+            <% }) %>
+        </div>
+        <% } %>
+        <% if (email) { %>
+        <div class="dealer-block__brands">
+            <span class="dealer-block__label">Email</span>
+            <span><a class="dealer-block__email" href="mailto:<%= email %>"><%= email %></a></span>
+        </div>
+        <% } %>
+        <% if (dealer.days) { %>
+        <div class="dealer-block__days">
+            <span class="dealer-block__label">Режим работы</span>
+            <span class="dealer-block__value"><%= dealer.days %></span>
+        </div>
+        <% } %>
+        <% if (profiles.length) { %>
+        <div class="dealer-block__profiles">
+            <span class="dealer-block__label">Профили</span>
+            <span class="dealer-block__values">
+                <% profiles.forEach(function(profile) { %>
+                <span><%= profile %></span>
+                <% }) %>
+            </span>
+        </div>
+        <% } %>
+        <% if (brands.length) { %>
+        <div class="dealer-block__brands">
+            <span class="dealer-block__label">Бренды</span>
+            <span><%= brands.join(', ') %></span>
+        </div>
+        <% } %>
+        <div class="dealer-block__actions">
+            <% if (reviewLinks.length) { %>
+            <div class="dealer-block__reviews">
+                <span class="dealer-block__label">Отзывы</span>
+                <span class="dealer-block__review-links">
+                    <% reviewLinks.forEach(function(link) { %>
+                    <a class="dealer-block__review-link" href="<%= link.url %>" target="_blank" rel="noopener noreferrer nofollow"><%= link.name %></a>
+                    <% }) %>
+                </span>
+            </div>
+            <% } else if (pageUrl) { %>
+            <span class="dealer-block__link">Страница центра</span>
+            <% } %>
+        </div>
+    </div>
+</article>
