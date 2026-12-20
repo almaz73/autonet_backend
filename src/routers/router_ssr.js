@@ -792,7 +792,7 @@ function buildDealerSchema(view) {
 const NEWS_LIST_DESCRIPTION = 'Статьи Автосеть.РФ о покупке подержанных автомобилей: проверка истории, кредит, трейд-ин, обслуживание и выбор авто с пробегом.'
 
 // общие стили и скрипты для серверных страниц (статьи, отзывы)
-function pageAssets() {
+export function pageAssets() {
     const style = sharedStyle()
     const main = findChunk('_main-', '.js')
     const pagination = findChunk('_pagination-', '.js')
@@ -1014,7 +1014,7 @@ async function newsPage(req, res) {
             raw: true,
         })
 
-        if (!row) return res.status(404).render('404', {confirm: ''})
+        if (!row) return res.status(404).render('404', {confirm: '', ...pageAssets()})
 
         // канонический адрес статьи — из базы, со слешем на конце;
         // трекинг-параметры (?bxajaxid=...) отбрасываем, чтобы вес шёл на канонический адрес
@@ -1247,7 +1247,7 @@ async function blogPage(req, res, next) {
             },
             raw: true,
         })
-        if (!row) return res.status(404).render('404', {confirm: ''})
+        if (!row) return res.status(404).render('404', {confirm: '', ...pageAssets()})
 
         const section = BLOG_SECTION_BY_SLUG.get(row.section)
         if (!section) return next()
@@ -2508,7 +2508,7 @@ async function carsList(req, res, next) {
         // бренда нет в каталоге — не плодим пустую страницу
         if (!brandDbName) {
             // старый адрес карточки /cars/<модель>/<числовой id>/: 410, а не редирект в каталог
-            if (rawModel && /^\d+$/.test(rawModel)) return sendGone(res)
+            if (rawModel && /^\d+$/.test(rawModel)) return sendGone(res, pageAssets())
             return redirectCars(res, req, '/cars', ['brand', 'modelId', 'model'])
         }
     }
@@ -2716,7 +2716,7 @@ async function carsList(req, res, next) {
     const ssr_page_total = pageTotal
     // старая постраничная нумерация за пределами выборки (/cars/105, /cars/214774):
     // пустая 200-страница копила бы мусор в индексе — отдаём 410
-    if (pageNumber > 0 && pageNumber >= ssr_page_total) return sendGone(res)
+    if (pageNumber > 0 && pageNumber >= ssr_page_total) return sendGone(res, pageAssets())
     if (carList.items.length) {
         for (let i = 1; i <= ssr_page_total; i++) {
             const href = i === 1 ? `/cars${pagerTail}` : `/cars/${i - 1}${pagerTail}`
@@ -2963,7 +2963,7 @@ async function carsLanding(req, res, next) {
         return res.redirect(301, req.path.replace(/\/+$/, '') + req.originalUrl.slice(req.path.length))
     }
     if (landing.notFound) {
-        if (!res.headersSent) res.status(404).render('404', {confirm: ''})
+        if (!res.headersSent) res.status(404).render('404', {confirm: '', ...pageAssets()})
         return
     }
     if (landing.redirect) return res.redirect(301, landing.redirect + req.originalUrl.slice(req.path.length))
@@ -3322,7 +3322,7 @@ async function carsCityBrandModel(req, res, next) {
             || GEARBOX_BY_SLUG.has(brandCanonical)
             || PRICE_BY_SLUG.has(brandCanonical)
         if (isLandingToken) return next()
-        if (!res.headersSent) res.status(404).render('404', {confirm: ''})
+        if (!res.headersSent) res.status(404).render('404', {confirm: '', ...pageAssets()})
         return
     }
 
@@ -3390,7 +3390,7 @@ async function carsCityBrand(req, res, next) {
             || GEARBOX_BY_SLUG.has(secondToken)
             || PRICE_BY_SLUG.has(secondToken)
         if (isLandingToken) return next()
-        if (!res.headersSent) res.status(404).render('404', {confirm: ''})
+        if (!res.headersSent) res.status(404).render('404', {confirm: '', ...pageAssets()})
         return
     }
 
@@ -3446,7 +3446,7 @@ async function carsCityBrand(req, res, next) {
     if (autoTypeValue && !isCatalogPageVisible(autoTypePageKey(parentFirstPagePath, autoTypeValue), carList.totalCount, LANDING_INITIAL_MIN_CARS)) {
         return redirectCars(res, req, parentFirstPagePath, [...dropKeys, 'autoType'])
     }
-    if (pageNumber > 0 && pageNumber >= ssr_page_total) return sendGone(res)
+    if (pageNumber > 0 && pageNumber >= ssr_page_total) return sendGone(res, pageAssets())
 
     let autoTypeIdentical = false
     if (autoTypeValue) {
@@ -3879,7 +3879,7 @@ function buildBreadcrumbSchema(items, pageUrl = '') {
 // устаревшие адреса /cars/car.html?id=<uuid> остались в поисковой выдаче:
 // 410 Gone удаляет их из индекса быстрее, чем редирект в каталог
 function legacyCarPage(req, res) {
-    return sendGone(res)
+    return sendGone(res, pageAssets())
 }
 
 async function carAlone(req, res) {
@@ -3906,7 +3906,7 @@ async function carAlone(req, res) {
 
         // авто удалено: 410 Gone, чтобы адрес ушёл из индекса, а не склеивался с посадочной
         if (!carData) {
-            return sendGone(res)
+            return sendGone(res, pageAssets())
         }
 
         // один канонический адрес карточки: бренд и модель в нижнем регистре, как у посадочных.
@@ -4009,7 +4009,7 @@ async function legacyReserve(req, res, next) {
         return res.redirect(301, carPath(car.brand, car.model, car.linkId))
     }
 
-    return sendGone(res)
+    return sendGone(res, pageAssets())
 }
 
 async function buyoutPage(req, res) {
@@ -4106,7 +4106,7 @@ async function dealerPage(req, res) {
             raw: true,
         })
 
-        if (!dealer) return res.status(404).render('404', {confirm: ''})
+        if (!dealer) return res.status(404).render('404', {confirm: '', ...pageAssets()})
 
         const view = buildDealerView(dealer)
         const title = `${dealer.city}, ${view.addressText} — дилерский центр Автосеть.РФ`

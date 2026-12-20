@@ -8,7 +8,7 @@ import {fileURLToPath} from 'url';
 import path from "path";
 import fs from "node:fs";
 import zlib from "node:zlib";
-import router_ssr, {warmPublicPagesCache} from "./src/routers/router_ssr.js";
+import router_ssr, {warmPublicPagesCache, pageAssets} from "./src/routers/router_ssr.js";
 import router_buyout from "./src/routers/router_buyout.js";
 import router_parsing from "./src/parsing/router_parsing.js";
 import router_geo from "./src/routers/router_geo.js";
@@ -207,13 +207,13 @@ const CARS_LEGACY_QUERY_PARAMS = [
 app.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next()
     // адреса старого сайта на PHP — 410
-    if (req.path.toLowerCase().includes('.php')) return sendGone(res)
+    if (req.path.toLowerCase().includes('.php')) return sendGone(res, pageAssets())
     if (!req.path.startsWith('/cars')) return next()
     const keys = Object.keys(req.query)
     // yclid Яндекс.Директ подставляет в ссылку объявления при клике: 410 сломал бы живую рекламу,
     // поэтому такой переход сохраняем — 301 на каталог без метки
     if (keys.includes('yclid')) return res.redirect(301, '/cars')
-    if (keys.some(key => CARS_LEGACY_QUERY_PARAMS.includes(key) || /^PAGEN_\d+$/i.test(key))) return sendGone(res)
+    if (keys.some(key => CARS_LEGACY_QUERY_PARAMS.includes(key) || /^PAGEN_\d+$/i.test(key))) return sendGone(res, pageAssets())
     return next()
 })
 
@@ -309,7 +309,7 @@ app.use(async (req, res, next) => {
     if (!req.url.includes('/pub_auto/') && await Controllers.redirectBrand(req.url, res)) return
 
     // неизвестные адреса: страница 404 с кодом 404
-    return res.status(404).render('404', {confirm: ''})
+    return res.status(404).render('404', {confirm: '', ...pageAssets()})
 });
 
 async function startApp() {

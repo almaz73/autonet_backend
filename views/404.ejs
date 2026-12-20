@@ -1,115 +1,94 @@
 <!DOCTYPE html>
 <html lang='ru'>
 <head>
+    <%
+        const pageTitle = locals.gone ? 'Страница удалена (410) - Автосеть.РФ' : 'Страница не найдена (404) - Автосеть.РФ'
+        locals.title = pageTitle
+    %>
     <link rel='icon' type='image/svg+xml' sizes='any' href='/st/favicon.svg'>
     <meta name='viewport' content='width=device-width, initial-scale=1.0'/>
     <meta http-equiv='X-UA-Compatible' content='IE=edge'>
-    <title><%= locals.gone ? 'Страница удалена (410) - Автосеть.РФ' : 'Страница не найдена (404) - Автосеть.РФ' %></title>
+    <title><%= pageTitle %></title>
     <meta http-equiv='Content-Type' content='text/html; charset=UTF-8'>
     <meta name='robots' content='noindex'>
-    <style>
-        body {
-            background: linear-gradient(gray, white);
-            text-align: center;
-            height: 100vh;
-            font-family: Gilroy, system-ui;
-            font-size: large;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-        }
-
-        @media (width < 600px) {
-            body {
-                height: 200vh;
-            }
-        }
-
-        .main-nav__nav, .main-nav__nav-item_little {
-            display: flex;
-            flex-wrap: wrap;
-            max-width: 1200px;
-            text-transform: uppercase;
-            justify-content: center;
-        }
-
-        .main-nav__nav-item, .main-nav__nav-item_little a {
-            padding: 8px 20px;
-        }
-
-        #modal {
-            padding: 60px;
-            box-shadow: black 0px 0px 40px;
-            border-radius: 10px;
-            background: white;
-            border: 15px solid pink;
-        }
-
-        .modal_button {
-            padding: 8px 20px;
-            cursor: pointer;
-            background: #d1d1d1;
-        }
-    </style>
-
+    <link rel='preload' href='/st/fonts/Gilroy-Light.woff2' as='font' type='font/woff2' crossorigin>
+    <link rel='preload' href='/st/fonts/Gilroy-ExtraBold.woff2' as='font' type='font/woff2' crossorigin>
+    <% (cssFiles || []).forEach(file => { %>
+    <link rel="stylesheet" crossorigin href="/assets/<%= file %>">
+    <% }) %>
+    <% (jsFiles || []).forEach(file => { %>
+    <script type="module" crossorigin src="/assets/<%= file %>"></script>
+    <% }) %>
     <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml">
 </head>
 <body>
-<img src='https://xn--80aej9aped4f.xn--p1ai/st/photo/404.jpg' style='height: 150px; width:295px' loading='lazy' alt=''>
 
-<% if (confirm) { %>
-    <div style="" id="modal">
-        <%- confirm %>
-        <br><br><span class="modal_button" onclick="window.history.back()">Вернуться назад</span>
-    </div>
-<% } %>
+<%- include('partials/verbox') %>
+<%- include('partials/ya_metrica') %>
+<%- include('partials/header') %>
 
+<main class='error-page'>
+    <section class='error-hero'>
+        <div class='error-hero__content'>
+            <span class='error-hero__badge'><%= locals.gone ? 'Ошибка 410' : 'Ошибка 404' %></span>
+            <div class='error-hero__code' aria-hidden='true'><%= locals.gone ? '410' : '404' %></div>
+            <h1><%= locals.gone ? 'Страница удалена' : 'Страница не найдена' %></h1>
+            <p class='error-hero__text'>
+                <%= locals.gone
+                    ? 'Такого адреса больше нет на сайте. Возможно, автомобиль уже продан или объявление снято с продажи. Перейдите на главную страницу или выберите другой автомобиль в каталоге.'
+                    : 'Возможно, в адресе есть опечатка или страница была перемещена. Перейдите на главную страницу или выберите автомобиль в каталоге.' %>
+            </p>
+            <% if (confirm) { %>
+            <div class='error-confirm'><%- confirm %></div>
+            <% } %>
+            <div class='error-hero__actions'>
+                <a href='/' class='page__btn page__btn--current error-home-btn'>
+                    <img src='/st/favicon.svg' alt='Автосеть.РФ' width='28' height='28'>
+                    <span>На главную страницу</span>
+                </a>
+                <a href='/cars' class='page__link'>
+                    <img src='/st/red_arrow.svg' alt='' loading='lazy'>
+                    <span>Перейти в каталог</span>
+                </a>
+            </div>
+        </div>
+        <div class='error-hero__visual'>
+            <img src='<%= locals.gone ? "/st/photo/410.jpg" : "/st/photo/404.jpg" %>' alt='Ошибка <%= locals.gone ? '410' : '404' %>' loading='eager' fetchpriority='high'>
+        </div>
+    </section>
 
-<p><%= locals.gone ? 'Эта страница удалена: такого адреса больше нет на сайте.' : 'К сожалению, запрашиваемая страница не найдена.' %></p>
-<p>Перейти на <a href="/">главную страницу</a></p>
+    <section class='error-links'>
+        <h2>Полезные разделы</h2>
+        <div class='error-links__grid'>
+            <a href='/cars' class='error-link-card'>
+                <strong>Каталог автомобилей</strong>
+                <span>Новые автомобили и авто с пробегом в наличии</span>
+            </a>
+            <a href='/news/' class='error-link-card'>
+                <strong>Статьи</strong>
+                <span>Полезные материалы и новости об автомобилях</span>
+            </a>
+            <a href='/services/vykup/' class='error-link-card'>
+                <strong>Продать автомобиль</strong>
+                <span>Оценим и выкупим ваш автомобиль</span>
+            </a>
+            <a href='/services/autopodbor/' class='error-link-card'>
+                <strong>Автоподбор</strong>
+                <span>Поможем выбрать надёжный автомобиль</span>
+            </a>
+            <a href='/promo/' class='error-link-card'>
+                <strong>Акции</strong>
+                <span>Выгодные предложения автосалонов</span>
+            </a>
+            <a href='/contacts/' class='error-link-card'>
+                <strong>Контакты</strong>
+                <span>Адреса дилерских центров и телефоны</span>
+            </a>
+        </div>
+    </section>
+</main>
 
-<nav class='main-nav__nav' style='margin-top: 100px'>
-    <div class='main-nav__nav-item'>
-        <a href='/cars'>Купить</a>
-    </div>
-    <div class='main-nav__nav-item'>
-        <a href='/services/vykup/'>Продать</a>
-    </div>
-    <div class='main-nav__nav-item'>
-        <a href='/services/autopodbor/'>Автоподбор</a>
-    </div>
-    <div class='main-nav__nav-item'>
-        <a href='/contacts/'>Контакты</a>
-    </div>
-    <div class='main-nav__nav-item'>
-        <a href='/promo/'>Акции</a>
-    </div>
-    <div class='main-nav__nav-item'>
-        <a href='/franshiza/'>Партнерам</a>
-    </div>
-    <div class='main-nav__nav-item'>
-        <a href='/about-the-company/'>О компании</a>
-    </div>
-    <div class='main-nav__nav-item'>
-        <a href='/news/'>Статьи</a>
-    </div>
-    <div class='main-nav__nav-item'>
-        <a href='/work-in-autosite/'>Вакансии</a>
-    </div>
-    <div class='main-nav__nav-item_little'>
-        <a class='item_little_big' href='/services/'>Услуги</a>
-        <a href='https://xn--80aaagleb8dfwikd4l.xn--p1ai/'>Аренда авто</a>
-        <a href='/services/crediting/'>Автокредитование</a>
-        <a href='/services/insurance/'>Страхование</a>
-        <a href='/services/shinnyy-centr/'>Шинный центр</a>
-        <a href='/services/tehnicheskiy-osmotr/'>Техосмотр</a>
-        <a href='/services/servisnoe-obsluzhivanie/'>Сервисное обслуживание</a>
-        <a href='/services/remont-dvigatel/'>Ремонт двигателя</a>
-        <a href='/services/remont-akpp/'>Ремонт АКПП</a>
-        <a href='/services/zamena-masla/'>Замена масла</a>
-    </div>
-</nav>
-<%- include('partials/pixel') %>
+<%- include('partials/footer') %>
+
 </body>
 </html>
