@@ -36,6 +36,7 @@ const db = await open({
 addReportAboutUpdate(`\n\n:: ${getTime()} :: Отчет ${Version} ::`)
 
 const step = Number(process.argv[2]) || 0;  // если запускают файл с параметром step (только один узел) // для отладки
+const dryRun = process.argv.includes('--dry-run'); // для шага 13: проверить рассылку без отправки писем
 await startUpdate(step)
 
 export async function startUpdate(step = 0) {
@@ -52,6 +53,7 @@ export async function startUpdate(step = 0) {
     // 10. Сохранение истории
     // 11. Товарный фид (yml.xml)
     // 12. sitemap.xml (последним шагом: по нему видно фактический конец обновления)
+    // 13. Рассылка подписчикам по сохранённым фильтрам (digest.js) — уже по новым данным
     const startTime = performance.now();
     let abortedStep = 0
 
@@ -108,6 +110,28 @@ export async function startUpdate(step = 0) {
     await runStep(12, false, async () => {
         await import('./createSitemap.js')
         return ' sitemap.xml обновлён'
+    })
+    // рассылка идёт последней: каталог и sitemap уже обновлены, письма уходят по свежим данным
+    await runStep(13, false, async () => {
+        const {runDigest} = await import('../subscriptions/digest.js')
+        const results = await runDigest({
+            dryRun,
+            onResult: (row) => {
+                const tail = [
+                    row.status,
+                    row.reason,
+                    row.cars ? `авто: ${row.cars} из ${row.totalCount}` : '',
+                    row.description ? `«${row.description}»` : '',
+                ].filter(Boolean).join(' | ')
+                console.log(`[subscriptions] #${row.id} ${row.email}: ${tail}`)
+            },
+        })
+        const counts = results.reduce((acc, row) => {
+            acc[row.status] = (acc[row.status] || 0) + 1
+            return acc
+        }, {})
+        const summary = Object.entries(counts).map(([status, count]) => `${status}: ${count}`).join(', ')
+        return `${dryRun ? 'проверка рассылки (без отправки)' : 'рассылка по подпискам'}: ${summary || 'подписок нет'}`
     })
 
     if (abortedStep) addReportAboutUpdate(`\n:: Обновление остановлено на шаге ${abortedStep} ::`)

@@ -11,26 +11,36 @@ import {open} from 'sqlite'
 import {dbReady} from '../clientBaza/db.js'
 import {runSubscriptionsDigest} from './subscriptions.js'
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const MODULE_PATH = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(MODULE_PATH)
 const DB_PATH = path.resolve(__dirname, '../../database.sqlite')
 
-const dryRun = process.argv.includes('--dry-run')
-const limitArg = process.argv.find((arg) => arg.startsWith('--limit='))
-const limit = limitArg ? Math.max(0, Number(limitArg.slice('--limit='.length)) || 0) : 0
-
-async function main() {
+// Запуск рассылки из другого процесса (neatCombine): своя БД и ожидание результата
+export async function runDigest({dryRun = false, limit = 0, onResult = null} = {}) {
     const db = await open({
         filename: DB_PATH,
         driver: sqlite3.Database,
         mode: sqlite3.OPEN_READWRITE | sqlite3.OPEN_URI,
     })
-    await db.run('PRAGMA journal_mode=WAL')
-    global.db = db
-    await dbReady
+    try {
+        await db.run('PRAGMA journal_mode=WAL')
+        global.db = db
+        await dbReady
+        return await runSubscriptionsDigest({dryRun, limit, onResult})
+    } finally {
+        global.db = null
+        await db.close()
+    }
+}
+
+async function main() {
+    const dryRun = process.argv.includes('--dry-run')
+    const limitArg = process.argv.find((arg) => arg.startsWith('--limit='))
+    const limit = limitArg ? Math.max(0, Number(limitArg.slice('--limit='.length)) || 0) : 0
 
     console.log(`[subscriptions] ${dryRun ? 'проверка без отправки' : 'рассылка'}${limit ? `, лимит ${limit}` : ''}`)
 
-    const results = await runSubscriptionsDigest({
+    const results = await runDigest({
         dryRun,
         limit,
         onResult: (row) => {
@@ -50,13 +60,15 @@ async function main() {
     }, {})
     console.log('[subscriptions] итог:', counts)
 
-    global.db = null
-    await db.close()
-
     if (counts.error) process.exitCode = 1
 }
 
-main().catch((error) => {
-    console.error('[subscriptions] ошибка:', error)
-    process.exitCode = 1
-})
+// при импорте из neatCombine CLI не запускаем, только при прямом вызове
+const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(MODULE_PATH)
+
+if (isDirectRun) {
+    main().catch((error) => {
+        console.error('[subscriptions] ошибка:', error)
+        process.exitCode = 1
+    })
+}
