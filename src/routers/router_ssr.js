@@ -941,9 +941,13 @@ async function newsList(req, res) {
             limit: NEWS_PAGE_SIZE,
             raw: true,
         })
+        // вход в блог из раздела «Статьи»: те же вкладки, что на /blog/
+        const {counts: blogCounts, total: blogTotal} = await blogSectionCounts()
 
         res.render('news-list', {
             ...pageAssets(),
+            // без вкладки «Все»: на /news/ показываем только переходы в разделы блога
+            blogTabs: buildBlogTabs(blogCounts, blogTotal).slice(1),
             items: rows.map((row) => ({
                 ...row,
                 image: newsThumbSrc(row.image),
@@ -1122,6 +1126,18 @@ async function blogSectionCounts() {
     return {counts, total}
 }
 
+function buildBlogTabs(counts, total, activeSlug = '') {
+    return [
+        {label: 'Все', href: '/blog/', count: total, active: !activeSlug},
+        ...BLOG_SECTIONS.map((item) => ({
+            label: item.label,
+            href: `/blog/${item.slug}/`,
+            count: counts.get(item.slug) || 0,
+            active: activeSlug === item.slug,
+        })),
+    ]
+}
+
 function blogListSchema(rows, section) {
     const crumbs = [{name: 'Главная', url: `${SITE_ORIGIN}/`}, {name: 'Блог', url: `${SITE_ORIGIN}/blog/`}]
     if (section) crumbs.push({name: section.label, url: `${SITE_ORIGIN}/blog/${section.slug}/`})
@@ -1174,15 +1190,7 @@ async function renderBlogList(req, res, section) {
         sectionLabel: BLOG_SECTION_BY_SLUG.get(row.section)?.label || 'Блог',
     }))
 
-    const tabs = [
-        {label: 'Все', href: '/blog/', count: blogTotal, active: !section},
-        ...BLOG_SECTIONS.map((item) => ({
-            label: item.label,
-            href: `/blog/${item.slug}/`,
-            count: counts.get(item.slug) || 0,
-            active: section?.slug === item.slug,
-        })),
-    ]
+    const tabs = buildBlogTabs(counts, blogTotal, sectionSlug)
 
     const pageSuffix = requestedPage > 1 ? ` — страница ${requestedPage}` : ''
     const title = (section ? section.title : BLOG_TITLE) + pageSuffix

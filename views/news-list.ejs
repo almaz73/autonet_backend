@@ -39,6 +39,16 @@
         </div>
     </div>
 
+    <h2 style="text-align: right">Блог Автосеть.РФ</h2>
+
+    <nav class='blog-tabs' aria-label='Разделы блога' style="justify-content: right">
+        <% blogTabs.forEach(tab => { %>
+        <a href='<%= tab.href %>'<% if (tab.active) { %> class='active'<% } %>>
+            <%= tab.label %><% if (tab.count) { %> <span class='total'><%= tab.count %></span><% } %>
+        </a>
+        <% }) %>
+    </nav>
+
     <h1>Новости и статьи</h1>
 
     <div class='news' id='news-div' data-ssr='1'>
