@@ -940,13 +940,8 @@ async function newsList(req, res) {
             limit: NEWS_PAGE_SIZE,
             raw: true,
         })
-        // вход в блог из раздела «Статьи»: те же вкладки, что на /blog/
-        const {counts: blogCounts, total: blogTotal} = await blogSectionCounts()
-
         res.render('news-list', {
             ...pageAssets(),
-            // без вкладки «Все»: на /news/ показываем только переходы в разделы блога
-            blogTabs: buildBlogTabs(blogCounts, blogTotal).slice(1),
             items: rows.map((row) => ({
                 ...row,
                 image: newsThumbSrc(row.image),
