@@ -368,7 +368,7 @@ async function startApp() {
         fs.watchFile(CACHE_WARM_FILE, {interval: 20000}, (current, previous) => {
             if (current.mtimeMs === previous.mtimeMs) return
             console.log('[cache] база обновлена — пересобираю страницы')
-            warmPublicPagesCache(app, {log: true, notify: true}).catch((error) => console.error('[cache]', error))
+            warmPublicPagesCache(app, {log: true}).catch((error) => console.error('[cache]', error))
         })
     } catch (e) {
         console.log(e)

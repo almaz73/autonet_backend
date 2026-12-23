@@ -9,8 +9,7 @@ import * as promoDAO from '../clientBaza/promo/promoDAO.js'
 import {DOCUMENT_LINK_PREFIX, formatFromName} from '../clientBaza/documents/documentFiles.js'
 import {formatFileSize} from '../shared/fileSize.js'
 import {NON_PASSENGER_BODY_TYPES} from '../shared/bodyTypes.js'
-import {FolderForSitemap, FolderNewsPhotos, manifest_links, refreshManifest, getTime, isLocal} from '../constants.js';
-import {sendEmail} from '../post/sendEmail.js';
+import {FolderForSitemap, FolderNewsPhotos, manifest_links, refreshManifest} from '../constants.js';
 import {
     catalogSlug,
     carFriendly,
@@ -1977,50 +1976,6 @@ function collectCacheStats() {
         dictionaries,
         cities: getCitiesCacheStats(),
     }
-}
-
-function formatCacheCounters(stats = {}) {
-    const hits = stats.hits || 0
-    const misses = stats.misses || 0
-    const total = hits + misses
-    const rate = total ? `${((hits / total) * 100).toFixed(1)}%` : '—'
-    return `hits=${hits}, misses=${misses}, evictions=${stats.evictions || 0}, entries=${stats.entries || 0}, hit rate=${rate}`
-}
-
-export function formatCacheStatsEmail(stats, {resetMs = 0, warmMs = 0, warmed = 0, total = 0, timings = []} = {}) {
-    const {pages = {}, list = {}, aggregates = {}, dictionaries = {}, cities = {}} = stats || {}
-    const pagesBytes = Number(pages.bytes) || 0
-    const lines = [
-        `Отчет о серверных кэшах после публикации базы — ${getTime().trim()}`,
-        '',
-        'Снимок счётчиков сделан после публикации новой базы и перед сбросом кэшей.',
-        'Счётчики накоплены за период с предыдущего сброса (прошлая публикация или запуск сервера) до этого снимка; после сброса они обнуляются.',
-        '',
-        'Как читать:',
-        '  hits — запросы, обслуженные из кэша без обращения к БД;',
-        '  misses — запросы, которых в кэше не было (данные читались из БД или страница рендерилась заново);',
-        '  evictions — записи, вытесненные из-за лимита количества или размера кэша (LRU);',
-        '  entries — сколько записей находилось в кэше на момент снимка;',
-        '  hit rate — доля hits / (hits + misses).',
-        '',
-        'Кэши:',
-        `  pages — готовый HTML главной и городских страниц (память: ${pagesBytes ? formatFileSize(pagesBytes) : '0 Б'}): ${formatCacheCounters(pages)}`,
-        `  list — результаты запросов каталога (всего): ${formatCacheCounters(list)}`,
-        ...Object.entries(list.byMethod || {}).map(([name, methodStats]) => `    ${name}: ${formatCacheCounters(methodStats)}`),
-        `  aggregates — агрегаты A_car (carCount — количество по маркам, catalogStats — цифры для мета-описания, latestArrivals — последние поступления):`,
-        ...Object.entries(aggregates).map(([name, itemStats]) => `    ${name}: ${formatCacheCounters(itemStats)}`),
-        `  dictionaries — справочники фильтров (КПП, двигатели, привод, колёса, кузов, цвета, годы): ${formatCacheCounters(dictionaries)}`,
-        `  cities — список городов для фильтра: ${formatCacheCounters(cities)}`,
-        '',
-        'Сброс и прогрев после публикации:',
-        `  сброс кэшей: ${resetMs.toFixed(1)} мс`,
-        `  прогрев страниц: ${warmed} из ${total} за ${warmMs.toFixed(1)} мс`,
-        ...(timings.length ? [`  по страницам: ${timings.join(', ')}`] : []),
-        '',
-        'Сырые данные (JSON):',
-        JSON.stringify(stats, null, 2),
-    ]
-    return lines.join('\n')
 }
 
 // каталог обновился: сбрасываем HTML, агрегаты и производные справочники
@@ -4243,7 +4198,7 @@ function refreshPageInBackground(app, target) {
 let warmPromise = null
 
 // прогреваем главную и все города с авто; вызывается после обновления базы и на старте сервера
-export function warmPublicPagesCache(app, {log = false, notify = false} = {}) {
+export function warmPublicPagesCache(app, {log = false} = {}) {
     if (!app) return Promise.resolve({warmed: 0, total: 0})
     if (warmPromise) return warmPromise
     warmPromise = (async () => {
@@ -4370,18 +4325,6 @@ export function warmPublicPagesCache(app, {log = false, notify = false} = {}) {
         if (log) {
             console.log(`[cache] сброс за ${resetMs.toFixed(1)} мс; до сброса: ${JSON.stringify(statsBeforeReset)}`)
             console.log(`[cache] прогрето ${warmed} из ${targets.length} страниц за ${warmMs.toFixed(1)} мс: ${timings.join(', ')}`)
-        }
-        // отдельное письмо только после публикации базы (не при старте сервера) и не локально
-        if (notify && !isLocal) {
-            const text = formatCacheStatsEmail(statsBeforeReset, {
-                resetMs,
-                warmMs,
-                warmed,
-                total: targets.length,
-                timings,
-            })
-            sendEmail(text, 'ОТЧЕТ ПО КЭШАМ ПОСЛЕ ПУБЛИКАЦИИ')
-                .catch((error) => console.error('[cache] письмо со статистикой не отправлено:', error.message))
         }
         return {warmed, total: targets.length, resetMs: Math.round(resetMs), warmMs: Math.round(warmMs)}
     })().finally(() => {
