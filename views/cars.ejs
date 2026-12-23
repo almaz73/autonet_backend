@@ -2,6 +2,24 @@
 <html lang='ru'>
 <head>
     <meta charset='UTF-8'/>
+    <script>
+        (function () {
+            // 30 секунд блоки показываем, затем прячем на час; через час цикл начинается заново
+            var key = 'CARS_BLOCKS_STARTED_AT';
+            var now = Date.now();
+            var hour = 60 * 60 * 1000;
+            try {
+                var startedAt = Number(localStorage.getItem(key));
+                if (!startedAt || now - startedAt >= hour || now < startedAt) {
+                    localStorage.setItem(key, String(now));
+                    return;
+                }
+                if (now - startedAt >= 30 * 1000) {
+                    document.documentElement.classList.add('cars-blocks-hidden');
+                }
+            } catch (e) {}
+        })();
+    </script>
     <link rel='icon' type='image/svg+xml' sizes='any' href='/st/favicon.svg'>
     <meta name='viewport' content='width=device-width, initial-scale=1.0'/>
     <meta http-equiv='X-UA-Compatible' content='IE=edge'>
@@ -138,7 +156,7 @@
                     <% splitCars.newView.forEach(function(car, i) { %>
                         <%- include('partials/car_card', {car: car, idx: i + 1, sizes: cardSizes, eager: i === 0}) %>
                         <% if (i === 0) { %>
-                            <div style="min-width: 200px; max-width: 730px"><swiper_buy></swiper_buy></div>
+                            <div class="cars-promo-slot" style="min-width: 200px; max-width: 730px"><swiper_buy></swiper_buy></div>
                         <% } %>
                     <% }); %>
                 <% } %>
@@ -155,7 +173,7 @@
                 <% carsView.forEach(function(car, i) { %>
                     <%- include('partials/car_card', {car: car, idx: i + 1, sizes: cardSizes, eager: i === 0}) %>
                     <% if (i === 0) { %>
-                        <div style="min-width: 200px; max-width: 730px"><swiper_buy></swiper_buy></div>
+                        <div class="cars-promo-slot" style="min-width: 200px; max-width: 730px"><swiper_buy></swiper_buy></div>
                     <% } %>
                     <% if (i === 2) { %>
                         <abdul><%- include('partials/abdul_block') %></abdul>

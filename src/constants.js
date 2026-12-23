@@ -2,7 +2,7 @@ import fs from "node:fs";
 import * as os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
-export const Version = 'ver.3.705 - 404 к дизайну'
+export const Version = 'ver.3.708 - убираем из витрины раздражающие блоки рекламы'
 
 export const isLocal = os.platform() === 'win32'
 export const devMode = false // для тестирования
