@@ -1995,6 +1995,10 @@ export function resetSsrCaches() {
 
 async function indexPage(req, res) {
     const fullUrl = new URL(req.url, `http://${req.headers.host}`);
+    // мусорные sort-параметры Apache AutoIndex (?C=D;O=A и т. п.) — 301 на корень
+    if (/^[A-Z];O=[AD]$/i.test(fullUrl.searchParams.get('C') || '')) {
+        return res.redirect(301, '/')
+    }
     // старые страницы пагинации «новых поступлений» ?new=N сворачиваем на главную:
     // новые авто индексируются через карточки, /cars/new и sitemap
     if (fullUrl.searchParams.has('new')) {
