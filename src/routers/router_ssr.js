@@ -207,6 +207,33 @@ function redirectCars(res, req, path, dropKeys = ['brand']) {
     return res.redirect(301, path + (query ? `?${query}` : ''))
 }
 
+// ссылка на срез «новые/с пробегом» ведёт на конечный 200-URL:
+// тип остаётся в пути, только если срез не пустой, отличается от родителя и видим
+function autoTypeHref(basePath, autoType, stats) {
+    if (!basePath || (autoType !== 'new' && autoType !== 'used') || !stats) return basePath
+    const count = Number(stats[autoType === 'new' ? 'newCount' : 'usedCount']) || 0
+    const total = Number(stats.count ?? stats.totalCount) || 0
+    if (count <= 0) return basePath
+    if (total > 0 && count >= total) return basePath
+    if (!isCatalogPageVisible(autoTypePageKey(basePath, autoType), count, LANDING_INITIAL_MIN_CARS)) return basePath
+    return `${basePath}/${autoType}`
+}
+
+// номер страницы списков живёт в пути (/news/page/2/), старые query-адреса
+// и трекинг-параметры одним 301 уводятся на канонический путь
+function resolveListPage(req, pageHref, totalPages = 0) {
+    const pathPage = req.params.page !== undefined ? parseInt(req.params.page, 10) || 0 : 0
+    const queryPage = parseInt(req.query.PAGEN_2, 10) || 0
+    const requestedPage = Math.max(1, pathPage || queryPage || 1)
+    const page = totalPages > 0 ? Math.min(requestedPage, totalPages) : requestedPage
+    const hasQuery = Object.keys(req.query).length > 0
+    const canonicalPath = pageHref(page)
+    if (req.path !== canonicalPath || hasQuery) {
+        return {redirect: canonicalPath, requestedPage: page}
+    }
+    return {requestedPage: page}
+}
+
 function decodePath(path) {
     try {
         return decodeURIComponent(path)
@@ -913,25 +940,18 @@ const newsImageAbsolute = (value) => {
 
 async function newsList(req, res) {
     try {
-        const requestedPage = Math.max(1, parseInt(req.query.PAGEN_2, 10) || 1)
-        const pageHref = (page) => page === 1 ? '/news/' : `/news/?PAGEN_2=${page}`
-        // трекинг-параметры (?bxajaxid=...) плодят дубли, оставляем только номер страницы
-        const hasTrackingParams = Object.keys(req.query).some((key) => key !== 'PAGEN_2')
-
-        // канонический адрес списка — со слешем на конце, без трекинговых параметров
-        if (!req.path.endsWith('/') || hasTrackingParams) {
-            return res.redirect(301, pageHref(requestedPage))
-        }
+        const pageHref = (page) => page === 1 ? '/news/' : `/news/page/${page}/`
 
         // блог живёт в той же таблице, но у него заполнен section
         const newsWhere = {active: true, [Op.or]: [{section: null}, {section: ''}]}
         const total = await news.count({where: newsWhere})
         const totalPages = Math.max(1, Math.ceil(total / NEWS_PAGE_SIZE))
 
-        // страницы за пределами выдачи уводим на последнюю, чтобы не плодить дубли
-        if (requestedPage > totalPages) {
-            return res.redirect(301, totalPages === 1 ? '/news/' : `/news/?PAGEN_2=${totalPages}`)
-        }
+        // номер страницы живёт в пути; старые query-адреса и страницы за пределами
+        // выдачи одним 301 уводятся на канонический путь
+        const resolvedPage = resolveListPage(req, pageHref, totalPages)
+        if (resolvedPage.redirect) return res.redirect(301, resolvedPage.redirect)
+        const requestedPage = resolvedPage.requestedPage
 
         const rows = await news.findAll({
             where: newsWhere,
@@ -980,7 +1000,13 @@ async function brandsPage(req, res) {
             .map(el => {
                 const slug = brandSlug(el.name)
                 const count = Number(el[autoType === 'new' ? 'newCount' : 'usedCount'])
-                return {name: String(el.name).toUpperCase(), slug, imgSrc: brandIcon(slug), count}
+                return {
+                    name: String(el.name).toUpperCase(),
+                    slug,
+                    imgSrc: brandIcon(slug),
+                    count,
+                    href: autoTypeHref(`/cars/${slug}`, autoType, el)
+                }
             })
             .filter(el => el.slug && isCatalogPageVisible(autoTypePageKey(`/cars/${el.slug}`, autoType), el.count, LANDING_INITIAL_MIN_CARS))
             .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ru'))
@@ -1108,7 +1134,7 @@ const BLOG_DESCRIPTION = 'Блог Автосеть.РФ: обзоры моде�
 const blogUrlPath = (value) => '/' + String(value || '').replace(/^\/+|\/+$/g, '') + '/'
 const blogPageHref = (sectionSlug, page) => {
     const base = sectionSlug ? `/blog/${sectionSlug}/` : '/blog/'
-    return page > 1 ? `${base}?PAGEN_2=${page}` : base
+    return page > 1 ? `${base}page/${page}/` : base
 }
 
 // группированный COUNT через Sequelize отдаёт 0, поэтому считаем разделы по одному
@@ -1153,21 +1179,19 @@ function blogListSchema(rows, section) {
 }
 
 async function renderBlogList(req, res, section) {
-    const requestedPage = Math.max(1, parseInt(req.query.PAGEN_2, 10) || 1)
     const sectionSlug = section ? section.slug : ''
-    // в списке допустим только номер страницы; всё остальное — дубль
-    const hasExtraParams = Object.keys(req.query).some((key) => key !== 'PAGEN_2')
-    if (!req.path.endsWith('/') || hasExtraParams) {
-        return res.redirect(301, blogPageHref(sectionSlug, requestedPage))
-    }
+    const pageHref = (page) => blogPageHref(sectionSlug, page)
 
     const where = {active: true, section: {[Op.in]: section ? [section.slug] : BLOG_SECTION_SLUGS}}
     const {counts, total: blogTotal} = await blogSectionCounts()
     const total = section ? (counts.get(section.slug) || 0) : blogTotal
     const totalPages = Math.max(1, Math.ceil(total / BLOG_PAGE_SIZE))
-    if (requestedPage > totalPages) {
-        return res.redirect(301, blogPageHref(sectionSlug, totalPages))
-    }
+
+    // номер страницы живёт в пути; старые query-адреса и страницы за пределами
+    // выдачи одним 301 уводятся на канонический путь
+    const resolvedPage = resolveListPage(req, pageHref, totalPages)
+    if (resolvedPage.redirect) return res.redirect(301, resolvedPage.redirect)
+    const requestedPage = resolvedPage.requestedPage
 
     const rows = await news.findAll({
         where,
@@ -1513,17 +1537,26 @@ async function getCityReviews(reviewLinks, limit) {
 
 async function reviewsPage(req, res) {
     try {
-        const requestedPage = Math.max(1, parseInt(req.query.PAGEN_2, 10) || 1)
-        const pageHref = (page) => page === 1 ? '/reviews/' : `/reviews/?PAGEN_2=${page}`
-        // трекинг-параметры (?bxajaxid=...) плодят дубли, оставляем только номер страницы
-        const hasTrackingParams = Object.keys(req.query).some((key) => key !== 'PAGEN_2')
+        const pageHref = (page) => page === 1 ? '/reviews/' : `/reviews/page/${page}/`
 
-        // канонический адрес списка — со слешем на конце, без трекинговых параметров
-        if (!req.path.endsWith('/') || hasTrackingParams) {
-            return res.redirect(301, pageHref(requestedPage))
-        }
+        const total = await review.count({
+            where: {
+                [Op.and]: [
+                    {published: true},
+                    {review: {[Op.ne]: null}},
+                    {review: {[Op.ne]: ''}},
+                ],
+            },
+        })
+        const totalPages = Math.max(1, Math.ceil(total / REVIEWS_PAGE_SIZE))
 
-        const {count: total, rows} = await review.findAndCountAll({
+        // номер страницы живёт в пути; старые query-адреса и страницы за пределами
+        // выдачи одним 301 уводятся на канонический путь
+        const resolvedPage = resolveListPage(req, pageHref, totalPages)
+        if (resolvedPage.redirect) return res.redirect(301, resolvedPage.redirect)
+        const requestedPage = resolvedPage.requestedPage
+
+        const rows = await review.findAll({
             where: {
                 [Op.and]: [
                     {published: true},
@@ -1536,13 +1569,6 @@ async function reviewsPage(req, res) {
             limit: REVIEWS_PAGE_SIZE,
             raw: true,
         })
-
-        const totalPages = Math.max(1, Math.ceil(total / REVIEWS_PAGE_SIZE))
-
-        // страницы за пределами выдачи уводим на последнюю, чтобы не плодить дубли
-        if (requestedPage > totalPages) {
-            return res.redirect(301, totalPages === 1 ? '/reviews/' : `/reviews/?PAGEN_2=${totalPages}`)
-        }
 
         res.render('reviews', {
             ...pageAssets(),
@@ -1700,14 +1726,18 @@ router.get('/contacts', withPageCache(contactsPage));                         //
 router.get('/contacts/:slug', withPageCache(dealerPage));                  // Страница дилерского центра (контакты)
 
 router.get('/news', withPageCache(newsList));                              // Список статей из базы
+router.get('/news/page/:page(\\d+)', withPageCache(newsList));
 router.get('/news/:id(\\d+)', withPageCache(newsPage));                    // Статья из базы
 router.get('/blog', withPageCache(blogList));                              // Блог: все статьи
+router.get('/blog/page/:page(\\d+)', withPageCache(blogList));
+router.get('/blog/:section(obzory|sravneniya|gaidy)/page/:page(\\d+)', withPageCache(blogSection));
 router.get('/blog/:section(obzory|sravneniya|gaidy)', withPageCache(blogSection)); // Раздел блога
 router.get('/blog/:slug([a-z0-9-]+)', withPageCache(blogPage));            // Статья блога
 
 router.get('/documents', withPageCache(documentsPage));                    // Документы из базы (и /documents/ тоже)
 
 router.get('/reviews', withPageCache(reviewsPage));                        // Отзывы с внешних площадок (и /reviews/ тоже)
+router.get('/reviews/page/:page(\\d+)', withPageCache(reviewsPage));
 
 router.get('/promo', withPageCache(promoList));                            // Список активных акций из базы (и /promo/ тоже)
 
@@ -2032,7 +2062,16 @@ async function indexPage(req, res) {
         .filter(el => Number(el[key]) > 0)
         .sort((a, b) => Number(b[key]) - Number(a[key]))
         .slice(0, 20)
-        .map(el => ({name: el.name, latBrand: brandSlug(el.name), count: el[key]}))
+        .map(el => {
+            const latBrand = brandSlug(el.name)
+            const autoType = key === 'newCount' ? 'new' : key === 'usedCount' ? 'used' : ''
+            return {
+                name: el.name,
+                latBrand,
+                count: el[key],
+                href: autoTypeHref(`/cars/${latBrand}`, autoType, el)
+            }
+        })
     const brandLists = {
         all: topBrands('count'),
         new: topBrands('newCount'),
@@ -2676,6 +2715,7 @@ async function carsList(req, res, next) {
     const filterActive = Boolean(brandFilter || isModelPage
         || Object.keys(filters).some(key => key !== 'priceOrder'))
     const autoType = autoTypeValue
+    const linkAutoType = autoTypeValue && !autoTypeIdentical ? autoTypeValue : ''
     const carCondition = autoType === 'new' ? 'новые' : 'с пробегом'
 
     let vitrinaName = autoType === 'new' ? 'Новые автомобили' : autoType === 'used' ? 'Автомобили с пробегом' : 'Автомобили'
@@ -2688,7 +2728,7 @@ async function carsList(req, res, next) {
     const pagerTail = (brandCanonical ? `/${brandCanonical}` : '')
         + (modelSlugValue ? `/${modelSlugValue}` : '')
         + (citySlug ? `/${citySlug}` : '')
-        + (autoTypeValue ? `/${autoTypeValue}` : '')
+        + (linkAutoType ? `/${linkAutoType}` : '')
     let page = ''
     const ssr_page_total = pageTotal
     // старая постраничная нумерация за пределами выборки (/cars/105, /cars/214774):
@@ -2756,7 +2796,7 @@ async function carsList(req, res, next) {
             .sort((a, b) => linkCount(b) - linkCount(a))
             .slice(0, 30)
             .map(item => ({
-                href: `${baseBrandUrl}/${item.slug}${autoTypeSuffix}`,
+                href: autoTypeHref(`${baseBrandUrl}/${item.slug}`, linkAutoType, item),
                 label: item.display,
                 name: `${brandFilter} ${item.display}`,
                 count: linkCount(item)
@@ -2775,7 +2815,7 @@ async function carsList(req, res, next) {
             .sort((a, b) => linkCount(b) - linkCount(a))
             .slice(0, 20)
             .map(item => ({
-                href: `/cars/${item.slug}/${brandCanonical}${autoTypeSuffix}`,
+                href: autoTypeHref(`/cars/${item.slug}/${brandCanonical}`, linkAutoType, item),
                 label: item.name,
                 name: item.name,
                 count: linkCount(item)
@@ -2786,7 +2826,7 @@ async function carsList(req, res, next) {
             .sort((a, b) => linkCount(b) - linkCount(a))
             .slice(0, 12)
             .map(item => ({
-                href: `${baseBrandUrl}/${item.slug}${autoTypeSuffix}`,
+                href: autoTypeHref(`${baseBrandUrl}/${item.slug}`, linkAutoType, item),
                 label: item.display,
                 name: `${brandFilter} ${item.display}`,
                 count: linkCount(item)
@@ -2796,7 +2836,7 @@ async function carsList(req, res, next) {
             .sort((a, b) => linkCount(b) - linkCount(a))
             .slice(0, 16)
             .map(item => ({
-                href: `${baseBrandUrl}/${cluster.slug}/${item.slug}${autoTypeSuffix}`,
+                href: autoTypeHref(`${baseBrandUrl}/${cluster.slug}/${item.slug}`, linkAutoType, item),
                 label: item.name,
                 name: item.name,
                 count: linkCount(item)
@@ -3266,14 +3306,8 @@ async function resolveCityBrandModelTarget(ctx, city, brandToken, modelToken, au
     const data = await getBrandModelData(brandDbName)
 
     const autoType = autoTypeSuffix ? autoTypeSuffix.slice(1) : ''
-    // тип в адресе оставляем, только если срез прошёл порог; иначе ведём на страницу без типа
-    const withAutoType = (basePath, stats) => {
-        if (!autoType) return basePath
-        const count = Number(stats?.[autoType === 'new' ? 'newCount' : 'usedCount']) || 0
-        return isCatalogPageVisible(autoTypePageKey(basePath, autoType), count, LANDING_INITIAL_MIN_CARS)
-            ? basePath + autoTypeSuffix
-            : basePath
-    }
+    // тип в адресе оставляем, только если срез не пустой, отличается от родителя и прошёл порог
+    const withAutoType = (basePath, stats) => autoTypeHref(basePath, autoType, stats)
 
     const brandPath = withAutoType(`/cars/${brandCanonical}`, ctx.brandStats?.get(brandCanonical))
     const cityBrandRow = data.brandCities.find(row => String(row.city || '').trim().toUpperCase() === city.name.toUpperCase())
@@ -3310,10 +3344,11 @@ async function carsCityBrandModel(req, res, next) {
     const brandToken = decodePath(req.params.brand || '')
     const brandCanonical = brandSlug(brandToken)
     if (!ctx.brandNames.has(brandCanonical)) {
-        // город + кузов/КПП/цена — это посадочная, её разбирает carsLanding
+        // город + кузов/КПП/цена/страница — это посадочная, её разбирает carsLanding
         const isLandingToken = ctx.bodies.has(brandCanonical)
             || GEARBOX_BY_SLUG.has(brandCanonical)
             || PRICE_BY_SLUG.has(brandCanonical)
+            || /^\d+$/.test(brandToken)
         if (isLandingToken) return next()
         if (!res.headersSent) res.status(404).render('404', {confirm: '', ...pageAssets()})
         return
@@ -3378,10 +3413,11 @@ async function carsCityBrand(req, res, next) {
     const brandCanonical = brandSlug(secondToken)
     const brandDbName = brandBySlug.get(brandCanonical) || ''
     if (!brandDbName) {
-        // город + кузов/КПП/цена — это фильтровая посадочная, её разбирает carsLanding
+        // город + кузов/КПП/цена/страница — это посадочная, её разбирает carsLanding
         const isLandingToken = Boolean(ctx && ctx.bodies.has(secondToken))
             || GEARBOX_BY_SLUG.has(secondToken)
             || PRICE_BY_SLUG.has(secondToken)
+            || /^\d+$/.test(secondToken)
         if (isLandingToken) return next()
         if (!res.headersSent) res.status(404).render('404', {confirm: '', ...pageAssets()})
         return
@@ -3403,12 +3439,11 @@ async function carsCityBrand(req, res, next) {
     const probe = await GetListService.getList({brand: brandDbName, city: city.name, limit: 1, offset: 0}).catch(() => null)
     if (!isCatalogPageVisible(cityBrandPageKey(city.slug, brandCanonical), probe?.totalCount || 0, LANDING_INITIAL_MIN_CARS)) {
         const brandRow = allBrands.find(el => el.name === brandDbName)
-        const brandTypeVisible = !autoTypeValue || isCatalogPageVisible(
-            autoTypePageKey(`/cars/${brandCanonical}`, autoTypeValue),
-            Number(brandRow?.[autoTypeValue === 'new' ? 'newCount' : 'usedCount']) || 0,
-            LANDING_INITIAL_MIN_CARS
+        return redirectCars(
+            res, req,
+            autoTypeHref(`/cars/${brandCanonical}`, autoTypeValue, brandRow),
+            ['brand', 'city', 'modelId', 'model', 'autoType']
         )
-        return redirectCars(res, req, `/cars/${brandCanonical}${brandTypeVisible ? autoTypeSuffix : ''}`, ['brand', 'city', 'modelId', 'model', 'autoType'])
     }
 
     const filters = {}
@@ -3451,11 +3486,12 @@ async function carsCityBrand(req, res, next) {
         autoTypeIdentical = (baseList.totalCount || 0) === (carList.totalCount || 0)
     }
 
-    const linkCount = (item) => autoTypeValue
-        ? Number(item[autoTypeValue === 'new' ? 'newCount' : 'usedCount']) || 0
+    const linkAutoType = autoTypeValue && !autoTypeIdentical ? autoTypeValue : ''
+    const linkCount = (item) => linkAutoType
+        ? Number(item[linkAutoType === 'new' ? 'newCount' : 'usedCount']) || 0
         : Number(item.count) || 0
-    const linkFits = (item, basePath) => !autoTypeValue
-        || isCatalogPageVisible(autoTypePageKey(basePath, autoTypeValue), linkCount(item), LANDING_INITIAL_MIN_CARS)
+    const linkFits = (item, basePath) => !linkAutoType
+        || isCatalogPageVisible(autoTypePageKey(basePath, linkAutoType), linkCount(item), LANDING_INITIAL_MIN_CARS)
 
     const brandCities = await A_car.getBrandCityCounts(brandDbName).catch(() => [])
     const cityLinks = brandCities
@@ -3470,7 +3506,7 @@ async function carsCityBrand(req, res, next) {
         .sort((a, b) => linkCount(b) - linkCount(a))
         .slice(0, 16)
         .map(item => ({
-            href: `/cars/${item.slug}/${brandCanonical}${autoTypeSuffix}`,
+            href: autoTypeHref(`/cars/${item.slug}/${brandCanonical}`, linkAutoType, item),
             label: item.name,
             count: linkCount(item)
         }))
@@ -3484,9 +3520,9 @@ async function carsCityBrand(req, res, next) {
         const inCity = clusterCityCounts(modelRows, cluster).get(city.slug)
         if (!inCity || !isCatalogPageVisible(cityModelPageKey(brandCanonical, cluster.slug, city.slug), inCity.count, LANDING_INITIAL_MIN_CARS)) continue
         const count = linkCount(inCity)
-        if (autoTypeValue && !isCatalogPageVisible(autoTypePageKey(`/cars/${brandCanonical}/${cluster.slug}/${city.slug}`, autoTypeValue), count, LANDING_INITIAL_MIN_CARS)) continue
+        if (linkAutoType && !isCatalogPageVisible(autoTypePageKey(`/cars/${brandCanonical}/${cluster.slug}/${city.slug}`, linkAutoType), count, LANDING_INITIAL_MIN_CARS)) continue
         modelLinks.push({
-            href: `/cars/${brandCanonical}/${cluster.slug}/${city.slug}${autoTypeSuffix}`,
+            href: autoTypeHref(`/cars/${brandCanonical}/${cluster.slug}/${city.slug}`, linkAutoType, inCity),
             label: cluster.display,
             count
         })
@@ -3521,7 +3557,7 @@ async function carsCityBrand(req, res, next) {
     const defaultVitrinaIntro = `${brandDbName} ${where}: ${countText} в наличии. Цены, фото и характеристики — в каталоге Автосеть.РФ.`
     const vitrinaIntro = brandContent ? '' : defaultVitrinaIntro
 
-    const pagerTail = `/${city.slug}/${brandCanonical}${autoTypeSuffix}`
+    const pagerTail = `/${city.slug}/${brandCanonical}${linkAutoType ? '/' + linkAutoType : ''}`
     let page = ''
     if (carList.items.length) {
         for (let i = 1; i <= ssr_page_total; i++) {
@@ -4181,16 +4217,32 @@ async function carAlone(req, res) {
         const carSchemaJson = buildCarSchema(carData, SCHEMA_SITE + canonicalPath, description)
 
         // тип карточки в крошках: клик по крошке открывает каталог в том же срезе
-        const crumbTypeSuffix = isNew ? '/new' : '/used'
+        const crumbAutoType = isNew ? 'new' : 'used'
+        const allBrandsForCrumbs = await A_car.getCarCount().catch(() => [])
+        const brandStats = allBrandsForCrumbs.find(row => brandSlug(row.name || '') === brandSlugValue) || null
+        const catalogTotals = {count: 0, newCount: 0, usedCount: 0}
+        const seenBrandKeys = new Set()
+        for (const row of allBrandsForCrumbs) {
+            const key = String(row.name || '').trim().toUpperCase()
+            if (!key || seenBrandKeys.has(key)) continue
+            seenBrandKeys.add(key)
+            catalogTotals.count += Number(row.count) || 0
+            catalogTotals.newCount += Number(row.newCount) || 0
+            catalogTotals.usedCount += Number(row.usedCount) || 0
+        }
+        const carsCrumbHref = autoTypeHref('/cars', crumbAutoType, catalogTotals)
+        const brandCrumbHref = brandSlugValue
+            ? autoTypeHref(`/cars/${brandSlugValue}`, crumbAutoType, brandStats)
+            : carsCrumbHref
         // модель в крошках ссылается на посадочную только если она существует, иначе остаётся названием
         let modelCrumbUrl = ''
-        let modelPagePath = ''
+        let modelCrumbHref = ''
         if (brandSlugValue && modelSlugValue) {
             const modelIndex = buildModelClusters(await A_car.getModelCounts(carData.brand))
             const cluster = findCluster(modelIndex, carData.model)
             if (cluster && isCatalogPageVisible(`/cars/${brandSlugValue}/${cluster.slug}`, cluster.count, MODEL_INITIAL_MIN_CARS)) {
-                modelPagePath = `/cars/${brandSlugValue}/${cluster.slug}${crumbTypeSuffix}`
-                modelCrumbUrl = `${SCHEMA_SITE}${modelPagePath}`
+                modelCrumbHref = autoTypeHref(`/cars/${brandSlugValue}/${cluster.slug}`, crumbAutoType, cluster)
+                modelCrumbUrl = `${SCHEMA_SITE}${modelCrumbHref}`
             }
         }
         const citySlugValue = catalogSlug(carData.city || '')
@@ -4204,20 +4256,20 @@ async function carAlone(req, res) {
         }
         const similarCars = await getSimilarCarCards(carData).catch(() => [])
         const similarLinks = []
-        if (modelPagePath) {
-            similarLinks.push({href: modelPagePath, label: `Все ${displayBrand} ${displayModel}${isNew ? ' новые' : ' с пробегом'}`})
+        if (modelCrumbHref) {
+            similarLinks.push({href: modelCrumbHref, label: `Все ${displayBrand} ${displayModel}${isNew ? ' новые' : ' с пробегом'}`})
         }
         if (brandSlugValue) {
-            similarLinks.push({href: `/cars/${brandSlugValue}${crumbTypeSuffix}`, label: `Все ${displayBrand}${isNew ? ' новые' : ' с пробегом'}`})
+            similarLinks.push({href: brandCrumbHref, label: `Все ${displayBrand}${isNew ? ' новые' : ' с пробегом'}`})
         }
         if (cityPagePath) {
             similarLinks.push({href: cityPagePath, label: `Автомобили ${cityIn(carData.city)}`})
         }
         const breadcrumbSchemaJson = buildBreadcrumbSchema([
             {name: 'Главная', url: `${SCHEMA_SITE}/`},
-            {name: 'Автомобили', url: `${SCHEMA_SITE}/cars${crumbTypeSuffix}`},
+            {name: 'Автомобили', url: `${SCHEMA_SITE}${carsCrumbHref}`},
             ...(brandSlugValue
-                ? [{name: carData.brand, url: `${SCHEMA_SITE}/cars/${brandSlugValue}${crumbTypeSuffix}`}]
+                ? [{name: carData.brand, url: `${SCHEMA_SITE}${brandCrumbHref}`}]
                 : []),
             ...(carData.model
                 ? [{name: `${carData.brand} ${carData.model}`, ...(modelCrumbUrl ? {url: modelCrumbUrl} : {})}]
@@ -4242,7 +4294,10 @@ async function carAlone(req, res) {
             brand, model, linkId,
             canonicalUrl: canonicalPath ? SCHEMA_SITE + canonicalPath : '',
             brandSlugValue,
-            modelSlugValue
+            modelSlugValue,
+            carsCrumbHref,
+            brandCrumbHref,
+            modelCrumbHref
         });
     } catch (error) {
         console.error('Error rendering car page:', error);
