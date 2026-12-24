@@ -14,6 +14,13 @@ export const CATALOG_REMOVE_MIN_CARS = 3
 export const MODEL_INITIAL_MIN_CARS = 3
 export const LANDING_INITIAL_MIN_CARS = 5
 
+// ВРЕМЕННО на период наблюдений: разрешаем посадочные с 1 авто, не удаляя гистерезис.
+// Чтобы вернуть прежний механизм, установите ALLOW_SINGLE_CAR_LANDINGS = false —
+// снова заработают CATALOG_ADD_MIN_CARS = 5, CATALOG_REMOVE_MIN_CARS = 3 и стартовые пороги.
+const ALLOW_SINGLE_CAR_LANDINGS = true
+const VISIBILITY_ADD_MIN_CARS = ALLOW_SINGLE_CAR_LANDINGS ? 1 : CATALOG_ADD_MIN_CARS
+const VISIBILITY_REMOVE_MIN_CARS = ALLOW_SINGLE_CAR_LANDINGS ? 1 : CATALOG_REMOVE_MIN_CARS
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const VISIBILITY_PATH = path.resolve(__dirname, '../../catalog-visibility.json')
 
@@ -53,10 +60,11 @@ export function reloadCatalogVisibility() {
 export function isCatalogPageVisible(key, count, initialMin = LANDING_INITIAL_MIN_CARS) {
     if (!key) return false
     const value = Number(count) || 0
-    if (value < CATALOG_REMOVE_MIN_CARS) return false
+    if (value < VISIBILITY_REMOVE_MIN_CARS) return false
     const visible = getVisiblePages()
-    if (!visible) return value >= initialMin
-    return visible.has(key) || value >= CATALOG_ADD_MIN_CARS
+    const firstRunMin = ALLOW_SINGLE_CAR_LANDINGS ? VISIBILITY_ADD_MIN_CARS : initialMin
+    if (!visible) return value >= firstRunMin
+    return visible.has(key) || value >= VISIBILITY_ADD_MIN_CARS
 }
 
 const priceSums = `
@@ -257,10 +265,11 @@ export async function refreshCatalogVisibility(db) {
     const visible = new Set()
 
     for (const [key, {count, initialMin}] of candidates) {
-        const wasVisible = previous ? previous.has(key) : count >= initialMin
+        const firstRunMin = ALLOW_SINGLE_CAR_LANDINGS ? VISIBILITY_ADD_MIN_CARS : initialMin
+        const wasVisible = previous ? previous.has(key) : count >= firstRunMin
         const isVisible = wasVisible
-            ? count >= CATALOG_REMOVE_MIN_CARS
-            : count >= CATALOG_ADD_MIN_CARS
+            ? count >= VISIBILITY_REMOVE_MIN_CARS
+            : count >= VISIBILITY_ADD_MIN_CARS
         if (isVisible) visible.add(key)
     }
 
