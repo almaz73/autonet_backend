@@ -265,28 +265,8 @@
 
         <cards id="main_vitrina_cards" class="cards dot4" data-col='dot4' role="tabpanel"
                aria-labelledby="vitrina_tab_latest">
-            <% carList.forEach(function(el) { %>
-                <%= el.items %>
-                <div class='cart' id='galery_${N}'>
-                    <div class='cart__slide'>
-                        <% if(el.images && el.images.length){ %><img class='photo' alt='' src="<%- el.images[0] %>">
-                    </div>
-                    <% } %>
-                    <a class="big_link" href="../cars/<%= el.latBrand %>/<%= el.modelSlug %>/<%= el.linkId %>">
-                        <div class='name'>
-                            <%= el.brand %> <%= el.model %> <%= el.yearReleased %>
-                        </div>
-                        <div class='cart__price'>
-                            <div class='total'><%= el.price %> ₽</div>
-                        </div>
-                        <div class='cart__info'>
-                            <%= el.milleage %>км, <%- el.engineCapacity %> <%- el.gearboxType %> (<%- el.enginePower %>
-                            л.с.)
-                            <%= el.bodyType %> <%= el.driveType %> <%= el.engineType %>
-                        </div>
-                    </a>
-                </div>
-
+            <% carList.forEach(function(el, i) { %>
+                <%- include('partials/car_card', {car: el, idx: i + 1, eager: i === 0}) %>
             <% }); %>
         </cards>
 

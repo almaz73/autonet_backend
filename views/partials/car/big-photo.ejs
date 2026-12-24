@@ -4,7 +4,7 @@
     <div class='open_all' onclick='toBig("big")'>На весь экран</div>
     <div class='swiper-wrapper' id='auto-swip'>
       <% if(carData.images && carData.images.length){ %>
-      <img src="<%- carData.images[0] %>">
+      <img src="<%- carData.images[0] %>" alt="<%= carName %>, общий вид" loading="eager" fetchpriority="high">
       <% } %>
     </div>
     <div class='swiper-button-next'></div>

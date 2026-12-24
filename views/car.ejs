@@ -64,6 +64,7 @@
                 <div class='sticky-left'>
                     <%- include('partials/car/charaсteristiс', {headingTag: 'h1'})%>
                 </div>
+                <%- include('partials/car/insights')%>
                 <%- include('partials/car/equipment')%>
                 <abdul></abdul>
                 <%- include('partials/car/cred')%>
@@ -76,6 +77,11 @@
             </div>
         </div>
     </div>
+    <% if (similarCars && similarCars.length) { %>
+    <div class='container'>
+        <%- include('partials/car/similar') %>
+    </div>
+    <% } %>
 </main>
 
 <%- include('partials/footer') %>

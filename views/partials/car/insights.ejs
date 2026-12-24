@@ -1,0 +1,24 @@
+<% if (seoBlocks && ((seoBlocks.whyBuy && seoBlocks.whyBuy.length) || (seoBlocks.whatCheck && seoBlocks.whatCheck.length))) { %>
+<section class='car-insights'>
+  <% if (seoBlocks.whyBuy && seoBlocks.whyBuy.length) { %>
+  <div class='car-insights__block'>
+    <h2>Почему стоит купить <%= carData.brand %> <%= carData.model %> <%= carData.yearReleased %></h2>
+    <ul>
+      <% seoBlocks.whyBuy.forEach(function(item) { %>
+      <li><%= item %></li>
+      <% }); %>
+    </ul>
+  </div>
+  <% } %>
+  <% if (seoBlocks.whatCheck && seoBlocks.whatCheck.length) { %>
+  <div class='car-insights__block'>
+    <h2>На что обратить внимание</h2>
+    <ul>
+      <% seoBlocks.whatCheck.forEach(function(item) { %>
+      <li><%= item %></li>
+      <% }); %>
+    </ul>
+  </div>
+  <% } %>
+</section>
+<% } %>

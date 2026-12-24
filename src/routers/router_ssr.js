@@ -2042,13 +2042,8 @@ async function indexPage(req, res) {
     const latest = await A_car.getLatestCarArrivials()
     let carList = latest?.items || []
     // let carList = await GetListService.getSpecials() || []
-
-    if (carList) {
-        carList.forEach(el => {
-            el.latBrand = brandSlug(el.brand)
-            el.modelSlug = catalogSlug(el.model)
-        })
-    }
+    // единая вью-модель и разметка с каталогом: SSR-ссылки и alt в «Свежих поступлениях»
+    carList = carList.length ? buildCarsView(carList) : []
 
     // три случайных отзыва с пятью звёздами для блока внизу главной
     const mainReviews = await getRandomFiveStarReviews(3)
@@ -3738,8 +3733,238 @@ const CAR_DRIVE_SCHEMA = {
     'Полный': 'https://schema.org/AllWheelDriveConfiguration',
 }
 
+function lowerFirst(value) {
+    return value ? String(value).charAt(0).toLowerCase() + String(value).slice(1) : ''
+}
+
+function splitCarOptions(value) {
+    const items = []
+    let depth = 0
+    let current = ''
+    for (const char of String(value || '')) {
+        if (char === '(') depth++
+        else if (char === ')') depth = Math.max(0, depth - 1)
+        if (char === ',' && depth === 0) {
+            items.push(current)
+            current = ''
+            continue
+        }
+        current += char
+    }
+    items.push(current)
+    return items.map(item => item.trim()).filter(Boolean)
+}
+
+const CAR_HIGHLIGHT_RULES = [
+    {pattern: /камера заднего вида|камеры кругового обзора|камера 360/i, label: 'камера'},
+    {pattern: /климат/i, label: 'климат-контроль'},
+    {pattern: /обивка салона кожа|кожаный салон/i, label: 'кожаный салон'},
+    {pattern: /круиз-контроль/i, label: 'круиз-контроль'},
+    {pattern: /подогрев сидений передние|обогрев сидений передние/i, label: 'подогрев передних сидений'},
+    {pattern: /обогрев руля|подогрев руля/i, label: 'подогрев руля'},
+    {pattern: /люк/i, label: 'люк'},
+    {pattern: /навигац/i, label: 'навигация'},
+    {pattern: /мультимедиа/i, label: 'мультимедиа'},
+    {pattern: /бесключевой доступ|запуск двигателя кнопкой/i, label: 'бесключевой доступ'},
+    {pattern: /парктроник/i, label: 'парктроник'},
+    {pattern: /антипробуксовочная система|\besp\b/i, label: 'ESP'},
+    {pattern: /антиблокировочная система|\babs\b/i, label: 'ABS'},
+    {pattern: /электростеклоподъёмники|электростеклоподъемники/i, label: 'электростеклоподъёмники'},
+]
+
+function carHighlights(configuration, max = 4) {
+    const options = splitCarOptions(configuration)
+    if (!options.length) return []
+    const labels = []
+    for (const rule of CAR_HIGHLIGHT_RULES) {
+        if (options.some(option => rule.pattern.test(option)) && !labels.includes(rule.label)) {
+            labels.push(rule.label)
+        }
+        if (labels.length >= max) break
+    }
+    return labels.length ? labels : options.slice(0, max)
+}
+
+function carGearboxShort(value) {
+    const raw = String(value || '').trim()
+    if (!raw) return ''
+    if (/Механ/i.test(raw)) return 'МКПП'
+    if (/Автомат/i.test(raw)) return 'АКПП'
+    if (/Робот/i.test(raw)) return 'РКПП'
+    if (/Вариатор/i.test(raw)) return 'CVT'
+    return raw
+}
+
+function carGearboxProse(value) {
+    const raw = String(value || '').trim()
+    if (!raw) return ''
+    if (/Механ/i.test(raw)) return 'механическая коробка передач'
+    if (/Автомат/i.test(raw)) return 'автоматическая коробка передач'
+    if (/Робот/i.test(raw)) return 'роботизированная коробка передач'
+    if (/Вариатор/i.test(raw)) return 'вариатор'
+    return `${lowerFirst(raw)} коробка передач`
+}
+
+function carEngineProse(value) {
+    const raw = String(value || '').trim()
+    if (!raw) return ''
+    if (/Бензин/i.test(raw)) return 'бензиновый двигатель'
+    if (/Дизел/i.test(raw)) return 'дизельный двигатель'
+    if (/Гибрид/i.test(raw)) return 'гибридный двигатель'
+    if (/Электро|Электри/i.test(raw)) return 'электродвигатель'
+    return `${lowerFirst(raw)} двигатель`
+}
+
+function buildCarSeo(car) {
+    const isNew = Number(car.old) === 0
+    const brandModel = `${car.brand || ''} ${car.model || ''}`.trim()
+    const year = car.yearReleased || ''
+    const mileage = Number(car.milleage) || 0
+    const capacity = Number(car.engineCapacity) || 0
+    const power = Number(car.enginePower) || 0
+    const engineLiters = capacity > 0 ? String(Number((capacity / 1000).toFixed(1))) : ''
+    const priceText = car.price ? `${formatPrice(car.price)} ₽` : ''
+    const priceClause = priceText ? `цена ${priceText}` : 'цену уточняйте в автосалоне'
+    const cityPhrase = car.city ? cityIn(car.city) : ''
+    const cityTitle = car.city ? `, ${cityIn(car.city)}` : ''
+    const priceTitle = priceText ? ` — ${priceText}` : ''
+    const color = String(car.color || '').trim()
+    const body = String(car.bodyType || '').trim()
+    const gearbox = String(car.gearboxType || '').trim()
+    const drive = String(car.driveType || '').trim()
+    const engineType = String(car.engineType || '').trim()
+    const vin = String(car.vin || '').trim()
+    const highlights = carHighlights(car.configuration)
+    const vinTitle = vin ? `, VIN …${vin.slice(-6)}` : ''
+
+    const titleExtras = []
+    if (color) titleExtras.push(lowerFirst(color))
+    if (body) titleExtras.push(lowerFirst(body))
+    if (gearbox) titleExtras.push(carGearboxShort(gearbox))
+    if (highlights[0]) {
+        const candidate = `Купить ${brandModel} ${year} ${isNew ? 'новый' : 'с пробегом'}, `
+            + [...titleExtras, highlights[0]].join(', ') + vinTitle + cityTitle + priceTitle
+        if (candidate.length <= 145) titleExtras.push(highlights[0])
+    }
+    const title = `Купить ${brandModel} ${year} ${isNew ? 'новый' : 'с пробегом'}`
+        + (titleExtras.length ? `, ${titleExtras.join(', ')}` : '')
+        + vinTitle + cityTitle + priceTitle
+
+    const detailParts = []
+    if (color) detailParts.push(`${lowerFirst(color)} цвет`)
+    if (body) detailParts.push(lowerFirst(body))
+    if (engineLiters) detailParts.push(`${engineLiters} л${power ? ` / ${power} л.с.` : ''}`)
+    if (engineType) detailParts.push(carEngineProse(engineType))
+    if (gearbox) detailParts.push(carGearboxProse(gearbox))
+    if (drive) detailParts.push(`${lowerFirst(drive)} привод`)
+
+    const conditionText = isNew
+        ? 'новый автомобиль'
+        : (mileage > 0 ? `с пробегом ${formatPrice(mileage)} км` : 'с пробегом')
+    let description = `${brandModel} ${year} года — ${conditionText}`
+        + (cityPhrase ? ` ${cityPhrase}` : '')
+        + `: ${priceClause}.`
+    if (detailParts.length) description += ` Характеристики: ${detailParts.join(', ')}.`
+    if (highlights.length) description += ` В комплектации: ${highlights.join(', ')}.`
+    if (vin) description += ` VIN: ${vin}.`
+    description += ` Купить ${isNew ? 'новый' : 'с пробегом'} в автосалоне Автосеть.РФ — проверка, кредит и обмен. ☎ 8-800-500-11-56.`
+
+    const keywords = [
+        `${brandModel} ${year}`,
+        `купить ${brandModel} ${year}`,
+        ...highlights,
+        car.city ? `${brandModel} ${car.city}` : '',
+    ].filter(Boolean).join(', ')
+
+    const currentYear = new Date().getFullYear()
+    const age = year ? Math.max(1, currentYear - Number(year)) : 0
+    const yearlyMileage = !isNew && mileage > 0 && age > 0 ? Math.round(mileage / age) : 0
+
+    const whyBuy = []
+    if (isNew) {
+        whyBuy.push(`Новый ${brandModel} ${year} года без пробега — автомобиль можно осмотреть и оформить${cityPhrase ? ` ${cityPhrase}` : ''}.`)
+    } else if (mileage > 0) {
+        let mileageLine = `Пробег ${formatPrice(mileage)} км`
+        if (yearlyMileage > 0 && age >= 2) mileageLine += ` — примерно ${formatPrice(yearlyMileage)} км в год`
+        if (yearlyMileage > 0 && yearlyMileage <= 15000) mileageLine += ', умеренно для своего года'
+        whyBuy.push(`${mileageLine}.`)
+    }
+
+    const techParts = []
+    if (engineType) techParts.push(carEngineProse(engineType))
+    if (engineLiters) techParts.push(`${engineLiters} л`)
+    if (power) techParts.push(`${power} л.с.`)
+    if (gearbox) techParts.push(carGearboxProse(gearbox))
+    if (drive) techParts.push(`${lowerFirst(drive)} привод`)
+    if (techParts.length) {
+        const benefits = []
+        if (/Автомат|Робот|Вариатор/i.test(gearbox)) benefits.push('коробка удобна в городском трафике')
+        else if (gearbox) benefits.push('механика проста в обслуживании')
+        if (/Полн/i.test(drive)) benefits.push('полный привод увереннее на зимней дороге и грунтовке')
+        whyBuy.push(`Двигатель и трансмиссия: ${techParts.join(', ')}${benefits.length ? ` — ${benefits.join('; ')}` : ''}.`)
+    }
+
+    if (highlights.length) whyBuy.push(`В комплектации заявлены: ${highlights.join(', ')}.`)
+    if (body || color) {
+        const bodyColor = [body ? `кузов — ${lowerFirst(body)}` : '', color ? `цвет — ${lowerFirst(color)}` : ''].filter(Boolean)
+        whyBuy.push(`${bodyColor.join(', ')}.`.replace(/^./, char => char.toUpperCase()))
+    }
+    if (vin) whyBuy.push(`VIN конкретного экземпляра — ${vin}.`)
+    if (car.city) whyBuy.push(`Автомобиль находится ${cityIn(car.city)} — можно записаться на осмотр и проверить его вживую.`)
+    whyBuy.push(`Оформление — в автосалоне Автосеть.РФ: доступны кредит и трейд-ин${priceText ? `, цена — ${priceText}` : ''}.`)
+
+    const whatCheck = []
+    if (isNew) {
+        whatCheck.push('Новый автомобиль: сверьте комплектацию, цвет и VIN с договором и спецификацией.')
+        whatCheck.push('Уточните у менеджера сроки передачи автомобиля и условия гарантии.')
+        if (highlights.length) whatCheck.push(`Проверьте наличие заявленных опций: ${highlights.join(', ')}.`)
+    } else {
+        if (mileage > 0) whatCheck.push(`Пробег ${formatPrice(mileage)} км — при осмотре сверьте его с сервисной историей и документами.`)
+        if (age >= 5) whatCheck.push(`Автомобиль ${year} года — уточните количество владельцев и историю обслуживания.`)
+        if (gearbox) {
+            if (/Механ/i.test(gearbox)) whatCheck.push('Проверьте работу сцепления и чёткость переключения передач на тест-драйве.')
+            else whatCheck.push(`Проверьте работу ${carGearboxProse(gearbox)} на прогретом автомобиле, без рывков и посторонних шумов.`)
+        }
+        if (/Дизел/i.test(engineType)) whatCheck.push('Для дизельного двигателя проверьте состояние топливной системы и отсутствие ошибок.')
+        else if (/Гибрид|Электро/i.test(engineType)) whatCheck.push('Проверьте состояние высоковольтной батареи и запас хода.')
+        else if (mileage >= 150000) whatCheck.push('При таком пробеге обратите внимание на состояние двигателя, подвески и рулевого управления.')
+        if (/Полн/i.test(drive)) whatCheck.push('Проверьте работу полного привода и отсутствие ошибок по трансмиссии.')
+        if (highlights.length) whatCheck.push(`Сверьте наличие заявленных опций: ${highlights.join(', ')}.`)
+    }
+    whatCheck.push('Запишитесь на осмотр в автосалон: специалист покажет автомобиль и поможет с оформлением.')
+
+    return {title, description, keywords, whyBuy, whatCheck}
+}
+
+async function getSimilarCarCards(carData, limit = 4) {
+    const autoType = Number(carData.old) === 0 ? 'new' : 'used'
+    const attempts = []
+    if (carData.brand && carData.model) attempts.push({brand: carData.brand, model: carData.model, autoType})
+    if (carData.brand) attempts.push({brand: carData.brand, autoType})
+    if (carData.city && carData.bodyType) attempts.push({city: carData.city, bodyType: carData.bodyType, autoType})
+    if (carData.city) attempts.push({city: carData.city, autoType})
+
+    const seenIds = new Set([String(carData.id)])
+    const seenLinks = new Set([String(carData.linkId || '').toUpperCase()])
+    const items = []
+    for (const filters of attempts) {
+        if (items.length >= limit) break
+        const list = await GetListService.getList({...filters, limit: limit * 3 + 4, offset: 0}).catch(() => null)
+        for (const item of list?.items || []) {
+            const id = String(item.id)
+            const link = String(item.linkId || '').toUpperCase()
+            if (seenIds.has(id) || (link && seenLinks.has(link))) continue
+            seenIds.add(id)
+            if (link) seenLinks.add(link)
+            items.push(item)
+            if (items.length >= limit) break
+        }
+    }
+    return buildCarsView(items)
+}
+
 // schema.org Car + Offer для карточки авто: разметка на тех же данных, что видны на странице
-function buildCarSchema(car, url) {
+function buildCarSchema(car, url, description = '') {
     const mileage = Number(car.milleage)
     const capacity = Number(car.engineCapacity)
     const power = Number(car.enginePower)
@@ -3756,6 +3981,7 @@ function buildCarSchema(car, url) {
         // Product даёт сниппет с ценой, Car сохраняет автомобильные свойства
         '@type': ['Product', 'Car'],
         name: `${car.brand} ${car.model} ${car.yearReleased}`,
+        ...(description ? {description} : {}),
         brand: {'@type': 'Brand', name: car.brand},
         model: car.model,
         ...(car.linkId ? {sku: String(car.linkId)} : {}),
@@ -3883,36 +4109,46 @@ async function carAlone(req, res) {
         }
 
         // H1 карточки — короткое название, а title и description собираем под запросы
-        // «бренд модель год купить с пробегом город»
+        // «бренд модель год купить с пробегом город», добавляя цвет, кузов, КПП и опции
         const displayBrand = carData.brand
         const displayModel = carData.model
         const carName = `${displayBrand} ${displayModel} ${carData.yearReleased}`
-        const lowerFirst = (value) => value ? String(value).charAt(0).toLowerCase() + String(value).slice(1) : ''
-        const carCity = carData.city ? ' ' + cityIn(carData.city) : ''
-        const carPrice = carData.price ? `${formatPrice(carData.price)} ₽` : ''
         const isNew = Number(carData.old) === 0
-        const carCondition = isNew ? 'новый' : 'с пробегом'
-        const carMileage = !isNew && carData.milleage ? ` с пробегом ${formatPrice(carData.milleage)} км` : ''
-        const carSpecs = []
-        if (carData.engineType) carSpecs.push(`${lowerFirst(carData.engineType)} двигатель${carData.enginePower ? ' ' + carData.enginePower + ' л.с.' : ''}`)
-        if (carData.gearboxType) carSpecs.push(`${lowerFirst(carData.gearboxType)} коробка передач`)
-        if (carData.driveType) carSpecs.push(`${lowerFirst(carData.driveType)} привод`)
-
-        const title = `Купить ${displayBrand} ${displayModel} ${carData.yearReleased} ${carCondition}${carCity}${carPrice ? ' — ' + carPrice : ''}`;
-        const description = `${displayBrand} ${displayModel} ${carData.yearReleased} года${carMileage}${carCity}: цена ${carPrice}${carSpecs.length ? ', ' + carSpecs.join(', ') : ''}. Купить ${carCondition} в автосалоне Автосеть.РФ — проверка, кредит и обмен. ☎ 8-800-500-11-56.`;
-        const keywords = carData.configuration;
-        const carSchemaJson = buildCarSchema(carData, SCHEMA_SITE + canonicalPath)
+        const {title, description, keywords, whyBuy, whatCheck} = buildCarSeo(carData)
+        const carSchemaJson = buildCarSchema(carData, SCHEMA_SITE + canonicalPath, description)
 
         // тип карточки в крошках: клик по крошке открывает каталог в том же срезе
         const crumbTypeSuffix = isNew ? '/new' : '/used'
         // модель в крошках ссылается на посадочную только если она существует, иначе остаётся названием
         let modelCrumbUrl = ''
+        let modelPagePath = ''
         if (brandSlugValue && modelSlugValue) {
             const modelIndex = buildModelClusters(await A_car.getModelCounts(carData.brand))
             const cluster = findCluster(modelIndex, carData.model)
             if (cluster && isCatalogPageVisible(`/cars/${brandSlugValue}/${cluster.slug}`, cluster.count, MODEL_INITIAL_MIN_CARS)) {
-                modelCrumbUrl = `${SCHEMA_SITE}/cars/${brandSlugValue}/${cluster.slug}${crumbTypeSuffix}`
+                modelPagePath = `/cars/${brandSlugValue}/${cluster.slug}${crumbTypeSuffix}`
+                modelCrumbUrl = `${SCHEMA_SITE}${modelPagePath}`
             }
+        }
+        const citySlugValue = catalogSlug(carData.city || '')
+        let cityPagePath = ''
+        if (citySlugValue) {
+            const cityCounts = await A_car.getCityCounts().catch(() => [])
+            const cityRow = cityCounts.find(row => String(row.city || '').trim().toUpperCase() === String(carData.city || '').trim().toUpperCase())
+            if (isCatalogPageVisible(`/cars/${citySlugValue}`, Number(cityRow?.count) || 0, LANDING_INITIAL_MIN_CARS)) {
+                cityPagePath = `/cars/${citySlugValue}`
+            }
+        }
+        const similarCars = await getSimilarCarCards(carData).catch(() => [])
+        const similarLinks = []
+        if (modelPagePath) {
+            similarLinks.push({href: modelPagePath, label: `Все ${displayBrand} ${displayModel}${isNew ? ' новые' : ' с пробегом'}`})
+        }
+        if (brandSlugValue) {
+            similarLinks.push({href: `/cars/${brandSlugValue}${crumbTypeSuffix}`, label: `Все ${displayBrand}${isNew ? ' новые' : ' с пробегом'}`})
+        }
+        if (cityPagePath) {
+            similarLinks.push({href: cityPagePath, label: `Автомобили ${cityIn(carData.city)}`})
         }
         const breadcrumbSchemaJson = buildBreadcrumbSchema([
             {name: 'Главная', url: `${SCHEMA_SITE}/`},
@@ -3933,6 +4169,9 @@ async function carAlone(req, res) {
             title,
             description,
             keywords,
+            seoBlocks: {whyBuy, whatCheck},
+            similarCars,
+            similarLinks,
             jsFiles,
             carjs,
             cssFiles,

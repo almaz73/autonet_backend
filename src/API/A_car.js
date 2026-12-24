@@ -138,6 +138,7 @@ class CityListService {
                        ac.prop_description       as description,
                        ac.prop_year              as yearReleased,
                        COALESCE(ac.old, 1)       as old,
+                       ac.prop_VIN               as vin,
                        ac.images
 
                 FROM a_car ac

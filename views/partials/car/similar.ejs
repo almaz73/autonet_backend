@@ -1,0 +1,17 @@
+<% if (similarCars && similarCars.length) { %>
+<section class='car-similar'>
+  <h2>Похожие варианты</h2>
+  <cards class='cards dot4' data-col='dot4'>
+    <% similarCars.forEach(function(car, i) { %>
+    <%- include('../car_card', {car: car, idx: i + 1, sizes: '(max-width: 660px) 100vw, 50vw'}) %>
+    <% }); %>
+  </cards>
+  <% if (similarLinks && similarLinks.length) { %>
+  <div class='car-similar__links'>
+    <% similarLinks.forEach(function(link) { %>
+    <a href='<%= link.href %>'><%= link.label %></a>
+    <% }); %>
+  </div>
+  <% } %>
+</section>
+<% } %>
