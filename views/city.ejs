@@ -194,6 +194,21 @@
     </div>
     <% } %>
 
+    <% if (cityBrandLinks && cityBrandLinks.links && cityBrandLinks.links.length) { %>
+    <div class='container city-page__links'>
+        <h2><%= cityBrandLinks.title %></h2>
+        <div class='vitrina_links'>
+            <div class='vitrina_links__block'>
+                <div class='vitrina_links__list'>
+                    <% cityBrandLinks.links.forEach(function(link) { %>
+                    <a href='<%= link.href %>'><%= link.label %> <span class='total'><%= link.count %></span></a>
+                    <% }); %>
+                </div>
+            </div>
+        </div>
+    </div>
+    <% } %>
+
     <% if (otherCities.length) { %>
     <div class='container city-page__links'>
         <h2>Автосалоны Автосеть.РФ в других городах</h2>

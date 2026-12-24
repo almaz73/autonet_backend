@@ -40,6 +40,9 @@
     <% cssFiles.forEach(function (file) { %>
     <link rel="stylesheet" crossorigin href="/<%- file %>">
     <% }); %>
+    <% if (typeof contactsCss !== 'undefined' && contactsCss) { %>
+    <link rel="stylesheet" crossorigin href="/<%- contactsCss %>">
+    <% } %>
 
     <% jsFiles.slice(0, 2).forEach(function (file) { %>
     <script type="module" crossorigin src="/assets/<%- file %>"></script>
@@ -149,6 +152,9 @@
         <% if (vitrinaIntro) { %>
         <p class='vitrina_intro'><%= vitrinaIntro %></p>
         <% } %>
+        <% if (typeof brandIntroHtml !== 'undefined' && brandIntroHtml) { %>
+        <div class='city-page__text brand-seo__intro'><%- brandIntroHtml %></div>
+        <% } %>
         <cards class="cards <%= viewClass %>">
             <% const cardSizes = viewClass === 'dot8' ? '(max-width: 660px) 100vw, 25vw' : viewClass === 'dot1' ? '100vw' : '(max-width: 660px) 100vw, 50vw' %>
             <% if (typeof splitCars !== 'undefined' && splitCars) { %>
@@ -183,7 +189,9 @@
             <% } %>
             <div class="pager">Страницы: <span id="pager"><%- page %></span></div>
         </cards>
-        <% if (modelLinks.length || cityLinks.length || landingLinkBlocks.length) { %>
+        <% const hasBrandSeoLinks = typeof brandSeoLinks !== 'undefined' && brandSeoLinks && brandSeoLinks.length %>
+        <% const hasCityBrandBackLink = typeof cityBrandBackLink !== 'undefined' && cityBrandBackLink %>
+        <% if (modelLinks.length || cityLinks.length || landingLinkBlocks.length || hasBrandSeoLinks || hasCityBrandBackLink) { %>
         <div class='vitrina_links'>
             <% if (modelLinks.length) { %>
             <div class='vitrina_links__block'>
@@ -215,7 +223,41 @@
                 </div>
             </div>
             <% }); %>
+            <% if (hasCityBrandBackLink) { %>
+            <div class='vitrina_links__block'>
+                <h2><%= cityBrandBackLink.title %></h2>
+                <div class='vitrina_links__list'>
+                    <a href='<%= cityBrandBackLink.href %>'><%= cityBrandBackLink.label %> <span class='total'><%= cityBrandBackLink.count %></span></a>
+                </div>
+            </div>
+            <% } %>
+            <% if (hasBrandSeoLinks) { %>
+            <div class='vitrina_links__block'>
+                <h2>Полезные ссылки</h2>
+                <div class='vitrina_links__list'>
+                    <% brandSeoLinks.forEach(function(link) { %>
+                    <a href='<%= link.href %>'><%= link.label %></a>
+                    <% }); %>
+                </div>
+            </div>
+            <% } %>
         </div>
+        <% } %>
+        <% if (typeof brandSeoHtml !== 'undefined' && brandSeoHtml) { %>
+        <div class='city-page__text brand-seo__text'><%- brandSeoHtml %></div>
+        <% } %>
+        <% if (typeof brandFaqItems !== 'undefined' && brandFaqItems && brandFaqItems.length) { %>
+        <section class='city-page__faq brand-seo__faq'>
+            <h2><%= typeof brandFaqTitle !== 'undefined' && brandFaqTitle ? brandFaqTitle : 'Частые вопросы' %></h2>
+            <div class='city-faq'>
+                <% brandFaqItems.forEach(function(item) { %>
+                <details class='city-faq__item'>
+                    <summary><%= item.question %></summary>
+                    <p><%= item.answer %></p>
+                </details>
+                <% }); %>
+            </div>
+        </section>
         <% } %>
         <br><br>
     </div>
@@ -251,6 +293,9 @@
 
 <script type="application/ld+json"><%- carsSchemaJson %></script>
 <script type="application/ld+json"><%- breadcrumbSchemaJson %></script>
+<% if (typeof faqSchemaJson !== 'undefined' && faqSchemaJson) { %>
+<script type="application/ld+json"><%- faqSchemaJson %></script>
+<% } %>
 
 </body>
 </html>

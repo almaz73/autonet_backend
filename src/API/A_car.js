@@ -12,6 +12,7 @@ import {
     newCarGroupParams,
     newCarPrimaryFilterSql,
 } from '../shared/newCarDuplicates.js';
+import {sanitizeCarDescription} from '../shared/carDescription.js';
 
 // агрегаты каталога меняются только при импорте, а нужны на каждой странице:
 // сбрасываются resetAggregateCache после публикации; 5 часов — запасной TTL
@@ -155,6 +156,8 @@ class CityListService {
                 console.log('No car found with link:', linkId);
                 return null; // Return null if no car is found with the given guid
             }
+
+            result.description = sanitizeCarDescription(result.description)
 
             if (result.images) {
                 result.images = result.images.split(',').map(url => url.trim())

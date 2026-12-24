@@ -41,6 +41,7 @@ import GetListService from "../API/GetListService.js";
 import {getCitiesCacheStats, resetCitiesCache} from "./router_buyout.js";
 import {sendGone} from '../shared/gonePage.js'
 import {compressVariants, sendCacheable, weakEtag} from '../shared/httpCache.js'
+import {getCityBrandContent, getCityBrandPromo} from '../shared/cityBrandContent.js'
 import {resetBrandRedirectCache} from '../xml_import/Controllers.js'
 import {clearPromoPageCache, onPromoCacheClear} from '../clientBaza/promo/generationPagesForPromo.js'
 // import {seoRedirects} from "./htaccess_middleware.js"
@@ -2254,6 +2255,24 @@ async function cityPage(req, res, next) {
             }
         })
 
+        const cityBrandPromo = getCityBrandPromo(city.slug)
+        let cityBrandLinks = null
+        if (cityBrandPromo) {
+            const visibleLinks = []
+            for (const link of cityBrandPromo.links) {
+                const row = brandRows.find(item => brandSlug(item.name) === link.brandSlug)
+                let count = Number(row?.count) || 0
+                if (!count) {
+                    const probe = await GetListService.getList({brand: link.brandName, city: city.name, limit: 1, offset: 0}).catch(() => null)
+                    count = Number(probe?.totalCount) || 0
+                }
+                if (count > 0 && isCatalogPageVisible(cityBrandPageKey(city.slug, link.brandSlug), count, LANDING_INITIAL_MIN_CARS)) {
+                    visibleLinks.push({href: link.href, label: link.label, count})
+                }
+            }
+            if (visibleLinks.length) cityBrandLinks = {title: cityBrandPromo.title, links: visibleLinks}
+        }
+
         // кузова, КПП и ценовые срезы этого города — те же блоки, что на /cars/<город>
         const linkData = await getLandingLinkData().catch(() => null)
         const landingLinkBlocks = linkData
@@ -2384,6 +2403,7 @@ async function cityPage(req, res, next) {
             countText,
             vitrinaName,
             brandLinks,
+            cityBrandLinks,
             landingLinkBlocks,
             dealerViews,
             cityMapSrc,
@@ -2807,6 +2827,21 @@ async function carsList(req, res, next) {
     const isEmpty = !(Number(carList.totalCount) > 0)
     const robots = filterQuery || isPaged || autoTypeIdentical || isEmpty ? 'noindex, follow' : 'index, follow'
 
+    // ссылка с городской страницы модели на общий срез «город/бренд»
+    let cityBrandBackLink = null
+    if (isModelPage && isCityPage && !autoTypeValue && !isPaged && !filterQuery && brandCanonical && citySlug && cityName) {
+        const cityBrandProbe = await GetListService.getList({brand: brandFilter, city: cityName, offset: 0, limit: 1}).catch(() => null)
+        const cityBrandCount = Number(cityBrandProbe?.totalCount) || 0
+        if (cityBrandCount > 0 && isCatalogPageVisible(cityBrandPageKey(citySlug, brandCanonical), cityBrandCount, LANDING_INITIAL_MIN_CARS)) {
+            cityBrandBackLink = {
+                href: `/cars/${citySlug}/${brandCanonical}`,
+                title: `Все модели ${brandFilter} ${cityIn(cityName)}`,
+                label: `${brandFilter} ${cityIn(cityName)}`,
+                count: cityBrandCount,
+            }
+        }
+    }
+
     const ssr_brandSearch = brandDbName
     const carsSSRJson = buildCarsSSRJson(carList, split, ssr_page_total)
 
@@ -2879,6 +2914,7 @@ async function carsList(req, res, next) {
         citySlugs: cityName ? await getCitySlugMap() : {},
         modelLinks,
         cityLinks,
+        cityBrandBackLink,
         cityLinksTitle: brandCanonical && !isModelPage ? `${brandFilter} в городах` : '',
         modelLinksTitle: '',
         landingCrumbs: [],
@@ -3392,6 +3428,8 @@ async function carsCityBrand(req, res, next) {
     const jsFiles = manifestImports(manifest)
     const carsjs = manifest.file
     const cssFiles = collectCss(manifest_links, 'cars/index.html')
+    const contacts = findChunk('_contacts-', '.js')
+    const contactsCss = (contacts.css && contacts.css[0]) || ''
 
     const {carList, split, pageTotal} = await loadCarsPageList(filters, {
         brand: brandDbName,
@@ -3456,6 +3494,14 @@ async function carsCityBrand(req, res, next) {
     modelLinks.sort((a, b) => b.count - a.count)
     modelLinks.splice(20)
 
+    const filterQuery = CARS_FILTER_KEYS.some(key =>
+        !['brand', 'city', 'autoType'].includes(key)
+        && req.query[key] !== undefined && req.query[key] !== '')
+    // уникальный контент — только на канонической первой странице без фильтров
+    const brandContent = !autoTypeValue && pageNumber === 0 && !filterQuery && !autoTypeIdentical
+        ? getCityBrandContent(city.slug, brandCanonical)
+        : null
+
     const where = cityIn(city.name)
     const countText = `${formatPrice(carList.totalCount)} ${pluralCars(carList.totalCount)}`
     const vitrinaName = autoTypeValue === 'new'
@@ -3469,9 +3515,11 @@ async function carsCityBrand(req, res, next) {
     else if (autoTypeValue === 'used') title = `Купить ${brandDbName} с пробегом ${where} — ${countText} в наличии`
     else title = `Купить ${brandDbName} ${where} — ${countText} в наличии`
     title = title.replace(/\.$/, '') + pageSuffix
-    const description = `${brandDbName} ${where}: ${countText} в наличии. Цены, фото и характеристики, проверенные авто в автосалонах Автосеть.РФ. ☎ 8-800-500-11-56.`
+    let description = `${brandDbName} ${where}: ${countText} в наличии. Цены, фото и характеристики, проверенные авто в автосалонах Автосеть.РФ. ☎ 8-800-500-11-56.`
         + (pageNumber > 0 ? ` Страница ${pageNumber + 1}.` : '')
-    const vitrinaIntro = `${brandDbName} ${where}: ${countText} в наличии. Цены, фото и характеристики — в каталоге Автосеть.РФ.`
+    if (brandContent?.metaDescription) description = brandContent.metaDescription
+    const defaultVitrinaIntro = `${brandDbName} ${where}: ${countText} в наличии. Цены, фото и характеристики — в каталоге Автосеть.РФ.`
+    const vitrinaIntro = brandContent ? '' : defaultVitrinaIntro
 
     const pagerTail = `/${city.slug}/${brandCanonical}${autoTypeSuffix}`
     let page = ''
@@ -3509,11 +3557,9 @@ async function carsCityBrand(req, res, next) {
     })
     const carsSSRJson = buildCarsSSRJson(carList, split, ssr_page_total)
 
-    const filterQuery = CARS_FILTER_KEYS.some(key =>
-        !['brand', 'city', 'autoType'].includes(key)
-        && req.query[key] !== undefined && req.query[key] !== '')
     const robots = filterQuery || pageNumber > 0 || autoTypeIdentical ? 'noindex, follow' : 'index, follow'
     const canonicalUrl = `${SITE_ORIGIN}${autoTypeIdentical ? parentFirstPagePath : (pageNumber > 0 ? firstPagePath : canonicalPath)}`
+    const faqSchemaJson = brandContent ? buildFaqSchema(brandContent.faqItems) : ''
 
     const viewMatch = /(?:^|;\s*)TYPE_VIEW=(dot8|dot4|dot1)/.exec(req.headers.cookie || '')
     const viewClass = viewMatch ? viewMatch[1] : 'dot8'
@@ -3522,6 +3568,7 @@ async function carsCityBrand(req, res, next) {
         jsFiles,
         carsjs,
         cssFiles,
+        contactsCss,
         carCount: allBrands.slice(0, 20).map(el => ({...el, latBrand: brandSlug(el.name)})),
         carList,
         carsView: buildCarsView(carList.items),
@@ -3547,6 +3594,12 @@ async function carsCityBrand(req, res, next) {
         cityLinks,
         modelLinksTitle: `Модели ${brandDbName} ${where}`,
         cityLinksTitle: `${brandDbName} в других городах`,
+        brandIntroHtml: brandContent ? brandContent.introHtml : '',
+        brandSeoHtml: brandContent ? brandContent.seoHtml : '',
+        brandFaqTitle: brandContent ? brandContent.faqTitle : '',
+        brandFaqItems: brandContent ? brandContent.faqItems : [],
+        brandSeoLinks: brandContent ? brandContent.links : [],
+        faqSchemaJson,
         landingCrumbs,
         landingLinkBlocks: [],
         landingJson: 'null',

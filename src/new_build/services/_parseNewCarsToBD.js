@@ -5,6 +5,7 @@ import {fileURLToPath} from "url";
 import {parseString} from "xml2js";
 import {createHash} from "node:crypto";
 import {ensureDescriptionColumn, ensureOldColumn} from "./_ensureOldColumn.js";
+import {sanitizeCarDescription} from "../../shared/carDescription.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const XML_DIR = path.join(__dirname, '../../..', FolderXML)
@@ -191,7 +192,7 @@ function mapNewCar(car, feed, canonicalPhotoMap) {
         steeringWheel: text(car.wheel),
         address: text(car.poi_id) || text(car.location),
         options: text(car.extras),
-        description: text(car.description),
+        description: sanitizeCarDescription(text(car.description)),
         city: text(car.location) || text(feed.address),
         vin: text(car.vin) || uniqueId,
         images: images.join(', ') || null,
