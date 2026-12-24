@@ -17,6 +17,11 @@ import {
     autoTypePageKey,
 } from '../shared/catalogVisibility.js'
 import {buildBlogSitemapXml} from '../shared/blogSitemap.js'
+import {
+    buildNewCarPrimaryMap,
+    isPrimaryNewCar,
+    newCarPrimaryFilterSql,
+} from '../shared/newCarDuplicates.js'
 import {loadLastmodRegistry, saveLastmodRegistry, resolveStaticLastmod, maxDate} from '../shared/sitemapLastmod.js'
 import {buildCatalogSignatures, carCardSignature} from '../shared/sitemapCarSignatures.js'
 import xml2js from "xml2js";
@@ -192,6 +197,7 @@ async function loadCatalogSignatures() {
                    ac.images,
                    ac.prop_description as description
             FROM a_car ac
+            WHERE ${newCarPrimaryFilterSql('ac')}
         `)
         const brands = await db.all(`
             SELECT sec.brand as name
@@ -385,7 +391,10 @@ async function addCatalogPages() {
         await refreshCatalogVisibility(db)
 
         // /cars/used и /cars/new — срезы всего каталога
-        const totals = await db.get(`SELECT ${autoTypeSums} FROM a_car`)
+        const totals = await db.get(`
+            SELECT ${autoTypeSums}
+            FROM a_car
+            WHERE ${newCarPrimaryFilterSql()}`)
         addAutoTypeLinks(`${SITE_ORIGIN}/cars`, totals)
 
         const brandCountRows = await db.all(`
@@ -393,6 +402,7 @@ async function addCatalogPages() {
             FROM a_car
             WHERE prop_brand IS NOT NULL
               AND prop_brand != ''
+              AND ${newCarPrimaryFilterSql()}
             GROUP BY UPPER(prop_brand)
         `)
         const brandCounts = new Map(brandCountRows.map(row => [String(row.brand).toUpperCase(), row]))
@@ -418,6 +428,7 @@ async function addCatalogPages() {
                 WHERE UPPER(prop_brand) = UPPER(?)
                   AND prop_city IS NOT NULL
                   AND prop_city != ''
+                  AND ${newCarPrimaryFilterSql()}
                 GROUP BY prop_city
             `, [brand.name])
             for (const row of brandCityRows) {
@@ -438,6 +449,7 @@ async function addCatalogPages() {
                 WHERE UPPER(prop_brand) = UPPER(?)
                   AND prop_model IS NOT NULL
                   AND prop_model != ''
+                  AND ${newCarPrimaryFilterSql()}
                 GROUP BY prop_model
             `, [brand.name])
             const {clusters} = buildModelClusters(modelRows)
@@ -450,6 +462,7 @@ async function addCatalogPages() {
                   AND prop_model != ''
                   AND prop_city IS NOT NULL
                   AND prop_city != ''
+                  AND ${newCarPrimaryFilterSql()}
                 GROUP BY prop_model, prop_city
             `, [brand.name])
 
@@ -513,12 +526,14 @@ async function addLandingPages() {
             SELECT prop_city as city, COUNT(*) as count, ${priceSums}
             FROM a_car
             WHERE prop_city IS NOT NULL AND prop_city != ''
+              AND ${newCarPrimaryFilterSql()}
             GROUP BY prop_city`)
 
         const bodyRows = await db.all(`
             SELECT prop_body_type as body, COUNT(*) as count, ${priceSums}
             FROM a_car
             WHERE prop_body_type IS NOT NULL AND prop_body_type != ''
+              AND ${newCarPrimaryFilterSql()}
             GROUP BY prop_body_type`)
 
         const cityBodyRows = await db.all(`
@@ -526,6 +541,7 @@ async function addLandingPages() {
             FROM a_car
             WHERE prop_city IS NOT NULL AND prop_city != ''
               AND prop_body_type IS NOT NULL AND prop_body_type != ''
+              AND ${newCarPrimaryFilterSql()}
             GROUP BY prop_city, prop_body_type`)
 
         const cityGearRows = await db.all(`
@@ -533,6 +549,7 @@ async function addLandingPages() {
             FROM a_car
             WHERE prop_city IS NOT NULL AND prop_city != ''
               AND prop_transmission_type IS NOT NULL AND prop_transmission_type != ''
+              AND ${newCarPrimaryFilterSql()}
             GROUP BY prop_city, prop_transmission_type`)
 
         const citySlugOf = (name) => {
@@ -622,6 +639,13 @@ async function addAllAuto() {
                ac.prop_city      as city,
                ac.prop_body_type as body,
                ac.prop_transmission_type as gearbox,
+               ac.prop_color     as color,
+               ac.prop_engine_capacity as engineCapacity,
+               ac.prop_power     as enginePower,
+               ac.prop_engine_type as engineType,
+               ac.prop_drive     as driveType,
+               ac.prop_steering_wheel as wheelType,
+               ac.prop_options   as configuration,
                COALESCE(ac.old, 1) as old,
                ac.images,
                ac.prop_description as description
@@ -629,6 +653,7 @@ async function addAllAuto() {
                  LEFT JOIN a_section ast ON ac.section = ast.id
     `);
     await db.close();
+    const primaryNewCars = buildNewCarPrimaryMap(allAuto);
 
     // получаем старые записи sitemap
     const xmlData = fs.readFileSync(SITEMAP_PATH2, 'utf-8');
@@ -669,6 +694,8 @@ async function addAllAuto() {
     }
 
     for (let car of allAuto) {
+        // одинаковые новые авто оставляем в карте одной канонической карточкой
+        if (!isPrimaryNewCar(car, primaryNewCars)) continue
         // без марки или модели адрес карточки превращается в /cars///... и не открывается
         const brandValue = String(car.brand ?? '').trim()
         const modelValue = String(car.model ?? '').trim()

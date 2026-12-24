@@ -1,5 +1,6 @@
 // src/api/GetListService.js
 import {NON_PASSENGER_BODY_TYPES} from '../shared/bodyTypes.js'
+import {newCarPrimaryFilterSql} from '../shared/newCarDuplicates.js'
 
 // выдача и счётчики меняются только после публикации БД и сбрасываются resetResultCache;
 // 5 часов — запасной TTL на случай, если сигнал публикации не дошёл
@@ -213,6 +214,9 @@ class GetListService {
             params.push(filter.color)
         }
 
+        // одинаковые новые авто в одном городе и по одной цене оставляем одной карточкой
+        whereConditions.push(newCarPrimaryFilterSql('ac'))
+
         return {whereConditions, params}
     }
 
@@ -419,7 +423,8 @@ class GetListService {
                     WHERE ac.price > 400000
                       AND ac.price < 800000
                       AND ac.images IS NOT NULL
-                      AND TRIM(REPLACE(ac.images, ',', '')) <> ''`
+                      AND TRIM(REPLACE(ac.images, ',', '')) <> ''
+                      AND ${newCarPrimaryFilterSql('ac')}`
             const uniqueBrands = new Set();
             const uniqueResults = [];
 

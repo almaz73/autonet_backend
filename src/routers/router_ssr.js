@@ -4101,11 +4101,22 @@ async function carAlone(req, res) {
         // строчные варианты и старые адреса вида /cars/VAZ(LADA)/... уходят сюда одним 301
         const brandSlugValue = brandSlug(carData.brand || '')
         const modelSlugValue = catalogSlug(carData.model || '')
-        const canonicalPath = carPath(carData.brand, carData.model, carData.linkId)
-        if (decodePath(req.path) !== canonicalPath) {
+        const selfPath = carPath(carData.brand, carData.model, carData.linkId)
+        if (decodePath(req.path) !== selfPath) {
             const queryIndex = req.originalUrl.indexOf('?')
             const query = queryIndex === -1 ? '' : req.originalUrl.slice(queryIndex)
-            return res.redirect(301, canonicalPath + query)
+            return res.redirect(301, selfPath + query)
+        }
+
+        // одинаковые новые авто ведут canonical на самую первую карточку группы;
+        // сама страница-дубль остаётся доступной по прямому адресу
+        const isNew = Number(carData.old) === 0
+        let canonicalPath = selfPath
+        if (isNew) {
+            const primary = await A_car.getNewCarPrimary(carData).catch(() => null)
+            if (primary && primary.linkId && String(primary.id) !== String(carData.id)) {
+                canonicalPath = carPath(primary.brand || carData.brand, primary.model || carData.model, primary.linkId)
+            }
         }
 
         // H1 карточки — короткое название, а title и description собираем под запросы
@@ -4113,7 +4124,6 @@ async function carAlone(req, res) {
         const displayBrand = carData.brand
         const displayModel = carData.model
         const carName = `${displayBrand} ${displayModel} ${carData.yearReleased}`
-        const isNew = Number(carData.old) === 0
         const {title, description, keywords, whyBuy, whatCheck} = buildCarSeo(carData)
         const carSchemaJson = buildCarSchema(carData, SCHEMA_SITE + canonicalPath, description)
 

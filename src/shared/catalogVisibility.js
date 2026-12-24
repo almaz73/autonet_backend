@@ -7,6 +7,7 @@ import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {catalogSlug, buildModelClusters, clusterCityCounts} from './catalogUrls.js'
 import {bodyInfo, GEARBOXES, PRICE_BUCKETS} from './filterLandings.js'
+import {newCarPrimaryFilterSql} from './newCarDuplicates.js'
 
 export const CATALOG_ADD_MIN_CARS = 5
 export const CATALOG_REMOVE_MIN_CARS = 3
@@ -110,30 +111,35 @@ export async function refreshCatalogVisibility(db) {
         SELECT COUNT(*) as count,
                SUM(CASE WHEN COALESCE(old, 1) = 0 THEN 1 ELSE 0 END) as newCount,
                SUM(CASE WHEN COALESCE(old, 1) = 1 THEN 1 ELSE 0 END) as usedCount
-        FROM a_car`)
+        FROM a_car
+        WHERE ${newCarPrimaryFilterSql()}`)
     addAutoTypeCandidates('/cars', totals)
 
     const cityRows = await db.all(`
         SELECT prop_city as city, COUNT(*) as count, ${priceSums}
         FROM a_car
         WHERE prop_city IS NOT NULL AND prop_city != ''
+          AND ${newCarPrimaryFilterSql()}
         GROUP BY prop_city`)
     const bodyRows = await db.all(`
         SELECT prop_body_type as body, COUNT(*) as count, ${priceSums}
         FROM a_car
         WHERE prop_body_type IS NOT NULL AND prop_body_type != ''
+          AND ${newCarPrimaryFilterSql()}
         GROUP BY prop_body_type`)
     const cityBodyRows = await db.all(`
         SELECT prop_city as city, prop_body_type as body, COUNT(*) as count, ${priceSums}
         FROM a_car
         WHERE prop_city IS NOT NULL AND prop_city != ''
           AND prop_body_type IS NOT NULL AND prop_body_type != ''
+          AND ${newCarPrimaryFilterSql()}
         GROUP BY prop_city, prop_body_type`)
     const cityGearRows = await db.all(`
         SELECT prop_city as city, prop_transmission_type as gearbox, COUNT(*) as count
         FROM a_car
         WHERE prop_city IS NOT NULL AND prop_city != ''
           AND prop_transmission_type IS NOT NULL AND prop_transmission_type != ''
+          AND ${newCarPrimaryFilterSql()}
         GROUP BY prop_city, prop_transmission_type`)
 
     for (const row of cityRows) {
@@ -181,6 +187,7 @@ export async function refreshCatalogVisibility(db) {
                SUM(CASE WHEN COALESCE(old, 1) = 1 THEN 1 ELSE 0 END) as usedCount
         FROM a_car
         WHERE prop_brand IS NOT NULL AND prop_brand != ''
+          AND ${newCarPrimaryFilterSql()}
         GROUP BY UPPER(prop_brand)`)
     for (const row of brandRows) {
         const brandSlug = catalogSlug(row.brand)
@@ -197,6 +204,7 @@ export async function refreshCatalogVisibility(db) {
         FROM a_car
         WHERE prop_brand IS NOT NULL AND prop_brand != ''
           AND prop_model IS NOT NULL AND prop_model != ''
+          AND ${newCarPrimaryFilterSql()}
         GROUP BY UPPER(prop_brand), prop_model`)
     const modelRowsByBrand = new Map()
     for (const row of modelRows) {
@@ -216,6 +224,7 @@ export async function refreshCatalogVisibility(db) {
         WHERE prop_brand IS NOT NULL AND prop_brand != ''
           AND prop_model IS NOT NULL AND prop_model != ''
           AND prop_city IS NOT NULL AND prop_city != ''
+          AND ${newCarPrimaryFilterSql()}
         GROUP BY UPPER(prop_brand), prop_model, prop_city`)
     const modelCityRowsByBrand = new Map()
     for (const row of modelCityRows) {
@@ -251,6 +260,7 @@ export async function refreshCatalogVisibility(db) {
         FROM a_car
         WHERE prop_brand IS NOT NULL AND prop_brand != ''
           AND prop_city IS NOT NULL AND prop_city != ''
+          AND ${newCarPrimaryFilterSql()}
         GROUP BY UPPER(prop_brand), prop_city`)
     for (const row of cityBrandRows) {
         const brandSlug = catalogSlug(row.brand)

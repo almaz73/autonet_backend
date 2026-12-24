@@ -7,6 +7,11 @@ import {
 import fs from 'fs';
 import path from "path";
 import {catalogSlug} from '../shared/catalogUrls.js';
+import {
+    newCarGroupMatchSql,
+    newCarGroupParams,
+    newCarPrimaryFilterSql,
+} from '../shared/newCarDuplicates.js';
 
 // агрегаты каталога меняются только при импорте, а нужны на каждой странице:
 // сбрасываются resetAggregateCache после публикации; 5 часов — запасной TTL
@@ -163,6 +168,28 @@ class CityListService {
         }
     }
 
+    // каноническая карточка группы одинаковых новых авто (минимальный id)
+    async getNewCarPrimary(car) {
+        if (!car || Number(car.old ?? 1) !== 0) return null
+        const db = global.db
+        try {
+            // language=SQLite
+            return await db.get(`
+                SELECT ac.id,
+                       ac.prop_guarantee as linkId,
+                       ac.prop_brand     as brand,
+                       ac.prop_model     as model
+                FROM a_car ac
+                WHERE COALESCE(ac.old, 1) = 0
+                  AND ${newCarGroupMatchSql('ac')}
+                ORDER BY ac.id
+                LIMIT 1`, newCarGroupParams(car)) || null
+        } catch (error) {
+            console.error('Error retrieving primary new car:', error.message);
+            throw error;
+        }
+    }
+
     // карточка авто по VIN: старые ссылки /reserve?vin=... ведём на актуальную страницу
     async getAutoByVin(vin) {
         const db = global.db
@@ -240,6 +267,21 @@ class CityListService {
             //     now: new Date().toString(),
             // })
             return null
+        }
+
+        // дубли одной комплектации не показываем отдельными карточками
+        try {
+            // language=SQLite
+            const canonicalRows = await db.all(`
+                SELECT ac.id
+                FROM a_car ac
+                WHERE COALESCE(ac.old, 1) = 0
+                  AND ${newCarPrimaryFilterSql('ac')}`)
+            const canonicalIds = new Set(canonicalRows.map(row => String(row.id).toUpperCase()))
+            ids = ids.filter(id => canonicalIds.has(String(id).toUpperCase()))
+            if (!ids.length) return null
+        } catch (error) {
+            console.error('Error filtering duplicate new cars for latest arrivals:', error.message)
         }
 
         // выбранный город показываем первым, остальные авто добивают блок до 5 позиций
@@ -364,6 +406,7 @@ class CityListService {
                     FROM a_car
                     WHERE prop_brand IS NOT NULL
                       AND prop_brand != ''
+                      AND ${newCarPrimaryFilterSql()}
                     GROUP BY UPPER(prop_brand)
                 `)
             ])
@@ -480,7 +523,8 @@ class CityListService {
                            COUNT(DISTINCT prop_city)  as cities,
                            MIN(CASE WHEN price > 0 THEN price END) as priceFrom,
                            MAX(CASE WHEN price > 0 THEN price END) as priceTo
-                    FROM a_car`)
+                    FROM a_car
+                    WHERE ${newCarPrimaryFilterSql()}`)
             } catch (error) {
                 console.error('Error retrieving catalog stats:', error.message);
                 throw error
@@ -503,6 +547,7 @@ class CityListService {
                 where += ' AND UPPER(prop_brand) = UPPER(?)'
                 params.push(brand)
             }
+            where += ` AND ${newCarPrimaryFilterSql()}`
             // language=SQLite
             return await db.all(`
                 SELECT prop_brand as brand,
@@ -535,6 +580,7 @@ class CityListService {
                 FROM a_car
                 WHERE prop_city IS NOT NULL
                   AND prop_city != ''
+                  AND ${newCarPrimaryFilterSql()}
                 GROUP BY prop_city`)
         } catch (error) {
             console.error('Error retrieving city counts:', error.message);
@@ -557,7 +603,8 @@ class CityListService {
                        MIN(CASE WHEN prop_year > 0 THEN prop_year END) as yearFrom,
                        MAX(CASE WHEN prop_year > 0 THEN prop_year END) as yearTo
                 FROM a_car
-                WHERE UPPER(prop_city) = UPPER(?)`, [city])
+                WHERE UPPER(prop_city) = UPPER(?)
+                  AND ${newCarPrimaryFilterSql()}`, [city])
         } catch (error) {
             console.error('Error retrieving city catalog stats:', error.message);
             throw error
@@ -574,6 +621,7 @@ class CityListService {
                 FROM a_car
                 WHERE UPPER(prop_city) = UPPER(?)
                   AND prop_brand IS NOT NULL AND prop_brand != ''
+                  AND ${newCarPrimaryFilterSql()}
                 GROUP BY prop_brand
                 ORDER BY count DESC, prop_brand ASC
                 LIMIT ?`, [city, limit])
@@ -595,6 +643,7 @@ class CityListService {
                 FROM a_car
                 WHERE UPPER(prop_brand) = UPPER(?)
                   AND prop_city IS NOT NULL AND prop_city != ''
+                  AND ${newCarPrimaryFilterSql()}
                 GROUP BY prop_city`, [brand])
         } catch (error) {
             console.error('Error retrieving brand city counts:', error.message);
@@ -605,7 +654,7 @@ class CityListService {
     // витрина города: все авто этого города, новые записи первыми
     async getCityCars(city, limit = 20, offset = 0) {
         const db = global.db
-        const where = `UPPER(ac.prop_city) = UPPER(?)`
+        const where = `UPPER(ac.prop_city) = UPPER(?) AND ${newCarPrimaryFilterSql('ac')}`
         try {
             // language=SQLite
             const items = await db.all(`
@@ -678,6 +727,7 @@ class CityListService {
                   AND prop_city != ''
                   AND prop_body_type IS NOT NULL
                   AND prop_body_type != ''
+                  AND ${newCarPrimaryFilterSql()}
                 GROUP BY prop_city, prop_body_type`)
         } catch (error) {
             console.error('Error retrieving landing counts:', error.message);
@@ -699,6 +749,7 @@ class CityListService {
                   AND prop_city != ''
                   AND prop_transmission_type IS NOT NULL
                   AND prop_transmission_type != ''
+                  AND ${newCarPrimaryFilterSql()}
                 GROUP BY prop_city, prop_transmission_type`)
         } catch (error) {
             console.error('Error retrieving landing gearbox counts:', error.message);
@@ -716,6 +767,7 @@ class CityListService {
                 where += ' AND UPPER(prop_brand) = UPPER(?)'
                 params.push(brand)
             }
+            where += ` AND ${newCarPrimaryFilterSql()}`
             // language=SQLite
             return await db.all(`
                 SELECT prop_model as model, prop_city as city, COUNT(*) as count,
