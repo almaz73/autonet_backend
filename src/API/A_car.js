@@ -240,10 +240,13 @@ class CityListService {
 
 
     /**
-     * Список последних поступлений,
+     * Список последних поступлений.
+     * autoType 'new' — новые авто из сегодняшнего обновления,
+     * иначе — свежие подержанные (поведение блока «Свежие поступления» по умолчанию).
      */
-    async getLatestCarArrivials(startPage, city) {
-        const cacheKey = `${startPage ?? ''}|${city ?? ''}`
+    async getLatestCarArrivials(startPage, city, autoType) {
+        const mode = autoType === 'new' ? 'new' : 'used'
+        const cacheKey = `${mode}|${startPage ?? ''}|${city ?? ''}`
         const cached = latestArrivalsCache.get(cacheKey)
         if (cached && Date.now() - cached.at < AGGREGATE_CACHE_TTL) {
             aggregateCacheStats.latestArrivals.hits++
@@ -253,7 +256,7 @@ class CityListService {
         const generation = aggregateGeneration
         const value = await loadAggregateOnce(
             `latest|${cacheKey}`,
-            () => this._buildLatestCarArrivials(startPage, city)
+            () => this._buildLatestCarArrivials(startPage, city, mode)
         )
         if (generation === aggregateGeneration) {
             if (latestArrivalsCache.size >= 100) {
@@ -265,7 +268,8 @@ class CityListService {
         return cloneLatestArrivals(value)
     }
 
-    async _buildLatestCarArrivials(startPage, city) {
+    async _buildLatestCarArrivials(startPage, city, autoType) {
+        const mode = autoType === 'new' ? 'new' : 'used'
         let pageSize = 5
         let ids = []
         const db = global.db
@@ -299,19 +303,29 @@ class CityListService {
             return null
         }
 
-        // дубли одной комплектации не показываем отдельными карточками
+        // в «Новые» — только новые авто, в остальных режимах — подержанные;
+        // дубли одной комплектации новых показываем одной канонической карточкой
         try {
-            // language=SQLite
-            const canonicalRows = await db.all(`
-                SELECT ac.id
-                FROM a_car ac
-                WHERE COALESCE(ac.old, 1) = 0
-                  AND ${newCarPrimaryFilterSql('ac')}`)
-            const canonicalIds = new Set(canonicalRows.map(row => String(row.id).toUpperCase()))
-            ids = ids.filter(id => canonicalIds.has(String(id).toUpperCase()))
+            const matchingIds = new Set()
+            const typeWhere = mode === 'new'
+                ? `COALESCE(ac.old, 1) = 0 AND ${newCarPrimaryFilterSql('ac')}`
+                : `COALESCE(ac.old, 1) <> 0`
+            for (let offset = 0; offset < ids.length; offset += 400) {
+                const chunk = ids.slice(offset, offset + 400)
+                // language=SQLite
+                const rows = await db.all(`
+                    SELECT ac.id
+                    FROM a_car ac
+                    WHERE ac.id IN (${chunk.map(() => '?').join(',')})
+                      AND ac.images IS NOT NULL
+                      AND TRIM(REPLACE(ac.images, ',', '')) <> ''
+                      AND ${typeWhere}`, chunk)
+                rows.forEach(row => matchingIds.add(String(row.id).toUpperCase()))
+            }
+            ids = ids.filter(id => matchingIds.has(String(id).toUpperCase()))
             if (!ids.length) return null
         } catch (error) {
-            console.error('Error filtering duplicate new cars for latest arrivals:', error.message)
+            console.error(`Error filtering ${mode} cars for latest arrivals:`, error.message)
         }
 
         // выбранный город показываем первым, остальные авто добивают блок до 5 позиций
@@ -335,12 +349,13 @@ class CityListService {
         }
 
         if (!startPage || isNaN(startPage) || startPage == 0) startPage = 1
+        startPage = Number(startPage)
 
         let pageIds = []
-        let totalPages = Math.ceil(ids.length / pageSize) // общее количество новых
+        let totalPages = Math.ceil(ids.length / pageSize) // общее количество страниц среза
 
         // список для краулеров
-        if ((startPage - 1) * pageSize > ids.length) return null
+        if ((startPage - 1) * pageSize >= ids.length) return null
         else pageIds = ids.slice((startPage - 1) * pageSize, startPage * pageSize);
 
         try {
