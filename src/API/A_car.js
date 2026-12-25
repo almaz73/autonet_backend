@@ -20,6 +20,7 @@ const AGGREGATE_CACHE_TTL = 5 * 60 * 60 * 1000
 let carCountCache = {at: 0, data: null}
 let catalogStatsCache = {at: 0, data: null}
 const latestArrivalsCache = new Map()
+const homeConditionCarsCache = new Map()
 const pendingAggregates = new Map()
 let aggregateGeneration = 0
 
@@ -93,6 +94,32 @@ function cloneLatestArrivals(value) {
         items: value.items.map(el => ({...el, images: [...(el.images || [])]})),
         totalPages: value.totalPages
     }
+}
+
+function cloneHomeConditionCars(value) {
+    const cloneList = list => (list || []).map(el => ({...el, images: [...(el.images || [])]}))
+    return {
+        newCars: cloneList(value?.newCars),
+        usedCars: cloneList(value?.usedCars)
+    }
+}
+
+function normalizeCarListRow(el) {
+    try {
+        if (el.engineCapacity) el.engineCapacity = parseFloat(el.engineCapacity)
+        if (el.gearboxType) {
+            if (el.gearboxType === 'Механическая') el.gearboxType = 'MT'
+            if (el.gearboxType === 'Автоматическая') el.gearboxType = 'AT'
+            if (el.gearboxType === 'Робот') el.gearboxType = 'AMT'
+            if (el.gearboxType === 'Вариатор') el.gearboxType = 'CVT'
+        }
+        el.images = el.images ? el.images.split(',').map(url => url.trim()).filter(Boolean) : []
+        el.images = el.images.slice(0, 5).map(item => '/pub_auto/' + item.split('/').pop().split('.')[0] + '_small.webp')
+    } catch (error) {
+        console.error('Error parsing home car ID ' + el.id + ':', error.message)
+        el.images = []
+    }
+    return el
 }
 
 // срез каталога для словарей комбобоксов: пусто — все авто, new/used — только свой тип
@@ -376,6 +403,144 @@ class CityListService {
         }
     }
 
+    /**
+     * Карточки для блоков главной «Новые автомобили» и «Подержанные автомобили»:
+     * сначала берём свежие поступления своей категории, затем добираем любые из неё же.
+     */
+    async getHomeConditionCars(limit = 4) {
+        const max = Math.max(1, Number(limit) || 4)
+        const cacheKey = `home-conditions|${max}`
+        const cached = homeConditionCarsCache.get(cacheKey)
+        if (cached && Date.now() - cached.at < AGGREGATE_CACHE_TTL) {
+            return cloneHomeConditionCars(cached.value)
+        }
+        const generation = aggregateGeneration
+        const value = await loadAggregateOnce(
+            cacheKey,
+            () => this._buildHomeConditionCars(max)
+        )
+        if (generation === aggregateGeneration) {
+            if (homeConditionCarsCache.size >= 20) {
+                homeConditionCarsCache.delete(homeConditionCarsCache.keys().next().value)
+            }
+            homeConditionCarsCache.set(cacheKey, {at: Date.now(), value})
+        }
+        return cloneHomeConditionCars(value)
+    }
+
+    async _buildHomeConditionCars(limit) {
+        const db = global.db
+        const selected = {new: [], used: []}
+        const result = {newCars: [], usedCars: []}
+
+        let freshIds = []
+        const filePath = path.join(FolderLINKS, '_newAutoIDS.js')
+        try {
+            const fileContent = fs.readFileSync(filePath, 'utf8')
+            const mtime = fs.statSync(filePath).mtime
+            const data = JSON.parse(fileContent)
+            if (isFreshNewAutoIds(data, mtime.getTime())) freshIds = getNewAutoIds(data)
+        } catch (error) {
+            console.error('[getHomeConditionCars] не удалось прочитать файл свежих поступлений:', error.message)
+        }
+
+        if (freshIds.length) {
+            try {
+                const freshRows = new Map()
+                for (let offset = 0; offset < freshIds.length; offset += 400) {
+                    const chunk = freshIds.slice(offset, offset + 400)
+                    // language=SQLite
+                    const rows = await db.all(`
+                        SELECT ac.id, COALESCE(ac.old, 1) as old
+                        FROM a_car ac
+                        WHERE ac.id IN (${chunk.map(() => '?').join(',')})
+                          AND ac.images IS NOT NULL
+                          AND TRIM(REPLACE(ac.images, ',', '')) <> ''
+                          AND ${newCarPrimaryFilterSql('ac')}`, chunk)
+                    rows.forEach(row => {
+                        freshRows.set(String(row.id).toUpperCase(), {
+                            id: row.id,
+                            type: Number(row.old) === 0 ? 'new' : 'used'
+                        })
+                    })
+                }
+                for (const id of freshIds) {
+                    const row = freshRows.get(String(id).toUpperCase())
+                    if (!row || selected[row.type].length >= limit) continue
+                    if (selected[row.type].some(item => String(item).toUpperCase() === String(row.id).toUpperCase())) continue
+                    selected[row.type].push(row.id)
+                }
+            } catch (error) {
+                console.error('[getHomeConditionCars] ошибка выборки свежих поступлений:', error.message)
+            }
+        }
+
+        for (const type of ['new', 'used']) {
+            const need = limit - selected[type].length
+            if (need <= 0) continue
+            try {
+                const params = [type === 'new' ? 0 : 1]
+                let exclude = ''
+                if (selected[type].length) {
+                    exclude = ` AND ac.id NOT IN (${selected[type].map(() => '?').join(',')})`
+                    params.push(...selected[type])
+                }
+                params.push(need)
+                // language=SQLite
+                const rows = await db.all(`
+                    SELECT ac.id
+                    FROM a_car ac
+                    WHERE COALESCE(ac.old, 1) = ?
+                      AND ${newCarPrimaryFilterSql('ac')}
+                      AND ac.images IS NOT NULL
+                      AND TRIM(REPLACE(ac.images, ',', '')) <> ''${exclude}
+                    ORDER BY ac.rowid DESC
+                    LIMIT ?`, params)
+                selected[type].push(...rows.map(row => row.id))
+            } catch (error) {
+                console.error(`[getHomeConditionCars] ошибка добора категории ${type}:`, error.message)
+            }
+        }
+
+        const ids = [...selected.new, ...selected.used]
+        if (!ids.length) return result
+
+        // language=SQLite
+        const rows = await db.all(`
+            SELECT ac.id,
+                   ac.prop_guarantee         as linkId,
+                   ac.prop_brand             as brand,
+                   ac.prop_model             as model,
+                   ac.prop_year              as yearReleased,
+                   ac.price,
+                   ac.prop_milleage          as milleage,
+                   ac.prop_power             as enginePower,
+                   ac.prop_engine_capacity   as engineCapacity,
+                   ac.prop_transmission_type as gearboxType,
+                   ac.prop_body_type         as bodyType,
+                   ac.prop_engine_type       as engineType,
+                   ac.prop_drive             as driveType,
+                   ac.prop_address           as fullAddress,
+                   ac.prop_color             as color,
+                   ac.prop_city              as city,
+                   ac.prop_steering_wheel    as wheelType,
+                   COALESCE(ac.old, 1)       as old,
+                   ac.images
+            FROM a_car ac
+            WHERE ac.id IN (${ids.map(() => '?').join(',')})
+              AND ac.images IS NOT NULL
+              AND TRIM(REPLACE(ac.images, ',', '')) <> ''`, ids)
+
+        const rowById = new Map(rows.map(row => [String(row.id).toUpperCase(), row]))
+        const pickRows = list => list
+            .map(id => rowById.get(String(id).toUpperCase()))
+            .filter(Boolean)
+            .map(normalizeCarListRow)
+        result.newCars = pickRows(selected.new)
+        result.usedCars = pickRows(selected.used)
+        return result
+    }
+
     async getCarCount() {
         if (carCountCache.data && Date.now() - carCountCache.at < AGGREGATE_CACHE_TTL) {
             aggregateCacheStats.carCount.hits++
@@ -476,6 +641,7 @@ class CityListService {
         carCountCache = {at: 0, data: null}
         catalogStatsCache = {at: 0, data: null}
         latestArrivalsCache.clear()
+        homeConditionCarsCache.clear()
         pendingAggregates.clear()
         dictionaryCache.clear()
         pendingDictionaries.clear()

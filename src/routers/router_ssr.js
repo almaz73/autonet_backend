@@ -2085,6 +2085,16 @@ async function indexPage(req, res) {
     // единая вью-модель и разметка с каталогом: SSR-ссылки и alt в «Свежих поступлениях»
     carList = carList.length ? buildCarsView(carList) : []
 
+    const homeConditionCars = await A_car.getHomeConditionCars(4)
+        .catch(error => {
+            console.error('Error loading home condition cars:', error.message)
+            return {newCars: [], usedCars: []}
+        })
+    const homeCars = {
+        newCars: buildCarsView(homeConditionCars.newCars || []),
+        usedCars: buildCarsView(homeConditionCars.usedCars || [])
+    }
+
     // три случайных отзыва с пятью звёздами для блока внизу главной
     const mainReviews = await getRandomFiveStarReviews(3)
 
@@ -2125,6 +2135,7 @@ async function indexPage(req, res) {
         carCount,
         brandLists,
         carList,
+        homeCars,
         mainReviews,
         cityLinks,
         title,
