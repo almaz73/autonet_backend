@@ -1133,7 +1133,8 @@ class CityListService {
     }
 
     // позиции для товарного фида: одна запись на конкретный автомобиль.
-    // берём только карточки, которые открываются на сайте: есть марка, модель и цена
+    // берём только карточки, которые открываются на сайте: есть марка, модель и цена;
+    // дубли новых авто отсекаем так же, как в каталоге
     async getCarsForFeed(db = global.db) {
         try {
             // language=SQLite
@@ -1162,6 +1163,7 @@ class CityListService {
                   AND ac.prop_model IS NOT NULL
                   AND TRIM(ac.prop_model) != ''
                   AND ac.price > 0
+                  AND ${newCarPrimaryFilterSql('ac')}
                 ORDER BY ac.prop_brand, ac.prop_model, ac.price`)
         } catch (error) {
             console.error('Error retrieving cars for feed:', error.message)
