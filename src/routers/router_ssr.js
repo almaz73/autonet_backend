@@ -2085,14 +2085,16 @@ async function indexPage(req, res) {
     // единая вью-модель и разметка с каталогом: SSR-ссылки и alt в «Свежих поступлениях»
     carList = carList.length ? buildCarsView(carList) : []
 
-    const homeConditionCars = await A_car.getHomeConditionCars(4)
-        .catch(error => {
-            console.error('Error loading home condition cars:', error.message)
-            return {newCars: [], usedCars: []}
-        })
+    const [homeNewCars, homeUsedCars] = await Promise.all([
+        GetListService.getList({autoType: 'new', limit: 4, offset: 0}),
+        GetListService.getList({autoType: 'used', limit: 4, offset: 0})
+    ]).catch(error => {
+        console.error('Error loading home condition cars:', error.message)
+        return [{items: []}, {items: []}]
+    })
     const homeCars = {
-        newCars: buildCarsView(homeConditionCars.newCars || []),
-        usedCars: buildCarsView(homeConditionCars.usedCars || [])
+        newCars: buildCarsView(homeNewCars.items || []),
+        usedCars: buildCarsView(homeUsedCars.items || [])
     }
 
     // три случайных отзыва с пятью звёздами для блока внизу главной
