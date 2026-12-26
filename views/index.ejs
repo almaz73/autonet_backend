@@ -225,13 +225,13 @@
     <% const homeCarsData = typeof homeCars !== 'undefined' ? homeCars : {newCars: [], usedCars: []} %>
     <% const homeCarSections = [
         {type: 'new', title: 'Новые автомобили', linkLabel: 'Все новые', href: '/cars/new', items: homeCarsData.newCars},
-        {type: 'used', title: 'Подержанные автомобили', usedTitle: 'Автомобили с пробегом', linkLabel: 'Все с пробегом', href: '/cars/used', items: homeCarsData.usedCars}
+        {type: 'used', title: 'Автомобили с пробегом', linkLabel: 'Все с пробегом', href: '/cars/used', items: homeCarsData.usedCars}
     ] %>
     <% homeCarSections.forEach(function(section) { %>
         <% if (section.items && section.items.length) { %>
         <section class='container home-cars' data-home-cars='<%= section.type %>'>
             <div class='home-cars__head'>
-                <h2 data-home-cars-title data-title-all='<%= section.title %>'<% if (section.usedTitle) { %> data-title-used='<%= section.usedTitle %>'<% } %>><%= section.title %></h2>
+                <h2><%= section.title %></h2>
                 <a href='<%= section.href %>' class='page__link'>
                     <img src='/st/red_arrow.svg' loading='lazy' alt=''>
                     <span><%= section.linkLabel %></span>
@@ -239,7 +239,7 @@
             </div>
             <div class='cards dot8 home-cars__grid'>
                 <% section.items.forEach(function(el, i) { %>
-                    <%- include('partials/car_card', {car: el, idx: 'home-' + section.type + '-' + (i + 1), eager: false, sizes: '(max-width: 660px) 100vw, 25vw'}) %>
+                    <%- include('partials/car_card', {car: el, idx: 'home-' + section.type + '-' + (i + 1), eager: false, sizes: '(max-width: 660px) 100vw, 25vw', plain: true}) %>
                 <% }); %>
             </div>
         </section>

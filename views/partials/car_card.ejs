@@ -6,13 +6,17 @@
         : ''
     const cardSizes = typeof sizes === 'string' && sizes ? sizes : '(max-width: 660px) 100vw, 50vw'
     const cardEager = typeof eager !== 'undefined' && eager
+    const cardPlain = typeof plain !== 'undefined' && plain
+    const cardImages = cardPlain ? JSON.stringify(car.images || []) : ''
     const cardWidth = cardPhotoBig ? 600 : 630
     const cardHeight = cardPhotoBig ? 400 : 420
 %>
-<div class='cart' id='galery_<%= idx %>'>
+<div class='cart' id='galery_<%= idx %>'<% if (cardPlain) { %> data-images="<%= cardImages %>"<% } %>>
+    <% if (cardPlain) { %>
+    <a class='cart__slide' href="<%= car.href %>" data-href="<%= car.href %>" title="Перейти к характеристикам автомобиля">
+    <% } else { %>
     <div class='cart__slide'>
-        <span class='dark-fon'></span>
-        <div class="fast_show">Быстрый просмотр</div>
+    <% } %>
         <img class='photo' alt='<%= car.name %>, <%= car.yearReleased %>'
              src="<%= cardPhoto %>"
              <% if (cardPhotoBig) { %>srcset="<%= cardPhoto %> 600w, <%= cardPhotoBig %> 1200w" sizes="<%= cardSizes %>"<% } %>
@@ -20,8 +24,14 @@
              loading="<%= cardEager ? 'eager' : 'lazy' %>" decoding="async"<% if (cardEager) { %>
              fetchpriority="high"<% } %>>
         <div class='cart__blank'><%= car.address %></div>
+    <% if (!cardPlain) { %>
         <div class='field'><div class='red'></div></div>
+    <% } %>
+    <% if (cardPlain) { %>
+    </a>
+    <% } else { %>
     </div>
+    <% } %>
     <a class="big_link"
        href="<%= car.href %>"
        onclick="openCar('<%= car.href %>','<%= car.images[0] %>')"
