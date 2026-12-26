@@ -239,7 +239,7 @@
             </div>
             <div class='cards dot8 home-cars__grid'>
                 <% section.items.forEach(function(el, i) { %>
-                    <%- include('partials/car_card', {car: el, idx: 'home-' + section.type + '-' + (i + 1), eager: false, sizes: '(max-width: 660px) 100vw, 25vw', plain: true}) %>
+                    <%- include('partials/car_card', {car: el, idx: 'home-' + section.type + '-' + (i + 1), eager: false, sizes: '(max-width: 660px) 100vw, (max-width: 1000px) 50vw, 25vw', plain: true}) %>
                 <% }); %>
             </div>
         </section>

@@ -94,7 +94,7 @@ async function downloadPhoto(url) {
 async function makeVariants(buffer) {
     const small = await sharp(buffer)
         .webp({quality: 73})
-        .resize(600, 400, {fit: 'cover', withoutEnlargement: true})
+        .resize(480, 320, {fit: 'cover', withoutEnlargement: true})
         .toBuffer()
     const big = await sharp(buffer)
         .webp({quality: 90})

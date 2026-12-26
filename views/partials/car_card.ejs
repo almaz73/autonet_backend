@@ -4,12 +4,12 @@
     const cardPhotoBig = cardPhoto && cardPhoto.endsWith('_small.webp')
         ? cardPhoto.replace(/_small\.webp$/, '_big.webp')
         : ''
-    const cardSizes = typeof sizes === 'string' && sizes ? sizes : '(max-width: 660px) 100vw, 50vw'
+    const cardSizes = typeof sizes === 'string' && sizes ? sizes : '(max-width: 660px) 100vw, 23vw'
     const cardEager = typeof eager !== 'undefined' && eager
     const cardPlain = typeof plain !== 'undefined' && plain
     const cardImages = cardPlain ? JSON.stringify(car.images || []) : ''
-    const cardWidth = cardPhotoBig ? 600 : 630
-    const cardHeight = cardPhotoBig ? 400 : 420
+    const cardWidth = cardPhotoBig ? 480 : 630
+    const cardHeight = cardPhotoBig ? 320 : 420
 %>
 <div class='cart' id='galery_<%= idx %>'<% if (cardPlain) { %> data-images="<%= cardImages %>"<% } %>>
     <% if (cardPlain) { %>
@@ -17,12 +17,15 @@
     <% } else { %>
     <div class='cart__slide'>
     <% } %>
-        <img class='photo' alt='<%= car.name %>, <%= car.yearReleased %>'
-             src="<%= cardPhoto %>"
-             <% if (cardPhotoBig) { %>srcset="<%= cardPhoto %> 600w, <%= cardPhotoBig %> 1200w" sizes="<%= cardSizes %>"<% } %>
-             width="<%= cardWidth %>" height="<%= cardHeight %>"
-             loading="<%= cardEager ? 'eager' : 'lazy' %>" decoding="async"<% if (cardEager) { %>
-             fetchpriority="high"<% } %>>
+        <picture>
+            <% if (cardPhotoBig) { %><source media="(max-width: 660px)" srcset="<%= cardPhoto %>"><% } %>
+            <img class='photo' alt='<%= car.name %>, <%= car.yearReleased %>'
+                 src="<%= cardPhoto %>"
+                 <% if (cardPhotoBig) { %>srcset="<%= cardPhoto %> 480w, <%= cardPhotoBig %> 1200w" sizes="<%= cardSizes %>"<% } %>
+                 width="<%= cardWidth %>" height="<%= cardHeight %>"
+                 loading="<%= cardEager ? 'eager' : 'lazy' %>" decoding="async"<% if (cardEager) { %>
+                 fetchpriority="high"<% } %>>
+        </picture>
         <div class='cart__blank'><%= car.address %></div>
     <% if (!cardPlain) { %>
         <div class='field'><div class='red'></div></div>

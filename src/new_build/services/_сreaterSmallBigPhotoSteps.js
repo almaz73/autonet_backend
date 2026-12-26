@@ -56,7 +56,7 @@ async function createSmallPhoto(baseName, uploadDir, imageBuffer) {
     // Process the image using Sharp and convert to WebP
     const processedBuffer = await sharp(imageBuffer)
         .webp({quality: 73})
-        .resize(600, 400, {fit: 'cover', withoutEnlargement: true})
+        .resize(480, 320, {fit: 'cover', withoutEnlargement: true})
         .toBuffer();
 
     await fs.promises.writeFile(filePath, processedBuffer);

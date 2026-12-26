@@ -2,7 +2,7 @@ import fs from "node:fs";
 import * as os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
-export const Version = 'ver.3.710 - разрешаем посадочные с 1 авто.'
+export const Version = 'ver.3.714 - Оптимизация фоток, 480 вместо 600'
 
 export const isLocal = os.platform() === 'win32'
 export const devMode = false // для тестирования
