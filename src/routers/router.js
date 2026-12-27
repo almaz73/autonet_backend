@@ -132,16 +132,10 @@ router.get('/getDealers', getDealers) // дилерские центры для 
 
 
 router.get('/test', Controllers.test)
-// Служебные эндпоинты /import-xml и /unnecessaryPhoto удалены: обновление сайта
+// Служебные эндпоинты импорта и работы с файлами удалены: обновление сайта
 // и чистка файлов выполняются только через new_build/neatCombine.js, а не по HTTP.
-// router.get('/saveXmlFilesToPublic', Controllers.saveXmlFilesToPublic) // сохраняем xml к себе
 // router.get('/checkDuplicateVINs', Controllers.checkDuplicateVINs) // нет ли повторяющихся VIN
 // router.get('/getImageLinksCount', Controllers.getImageLinksCount) // общее количество ссылок на изображения в базе данных.
-// router.get('/getOldPhotoToDelete', Controllers.getOldPhotoToDelete) // чтобы найти старые фотки
-// router.get('/getListExistPhoto', Controllers.getListExistPhoto) // получить список фоток из папки с файлами
-
-// router.get('/worker-import-xml', Controllers.workerImportXML) //в неблокирующем отдельном потоке, Обновления БАЗ
-// router.get('/uploadAllPhotos', Controllers.uploadAllPhotos) // Это можно фоново запускать, чтобы все ссылки превратить в оптимизированные фотки.
 
 
 /*

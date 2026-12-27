@@ -1,11 +1,6 @@
-import ImportService from "./ImportService.js";
 import A_section from "../API/A_section.js";
 import A_car from "../API/A_car.js";
 import GetListService from "../API/GetListService.js";
-import PhotoPrepareService from './PreparePhotoService.js';
-import PrepareXMLService from "./PrepareXMLService.js";
-import PreparePhotoService from "./PreparePhotoService.js";
-import {Worker} from 'worker_threads';
 import {transliterate, Version} from "../constants.js";
 
 const BRAND_REDIRECT_TTL = 5 * 60 * 60 * 1000
@@ -23,88 +18,6 @@ class Controllers {
             });
         }
     }
-
-    //  async workerImportXML(req, res) {
-    //     try {
-    //         // Store the response data to build a report
-    //         let responseData = null;
-    //         let hasCompleted = false;
-    //
-    //         const worker = new Worker('./src/worker_old/ImportXMLWorker.js');
-    //
-    //         worker.on('message', (message) => {
-    //             // console.log('!!!! Worker message:', message);
-    //             responseData = message;
-    //
-    //             // Only send response if worker has completed successfully
-    //             if (message.status === 'COMPLETE' && !hasCompleted) {
-    //                 hasCompleted = true;
-    //                 try {
-    //                     res.json({
-    //                         success: true,
-    //                         message: 'Параллельный поток ОБНОВЛЕНИЯ БАЗ ИЗ ХМЛ завершился',
-    //                         data: message.message
-    //                     });
-    //                 } catch (e) {
-    //                     return message.message
-    //                 }
-    //             }
-    //         });
-    //
-    //         worker.on('error', (error) => {
-    //             console.error('Worker error:', error);
-    //             if (!hasCompleted) {
-    //                 hasCompleted = true;
-    //                 res.status(500).json({
-    //                     success: false,
-    //                     error: error.message,
-    //                     message: 'Worker error occurred'
-    //                 });
-    //             }
-    //         });
-    //
-    //         worker.on('exit', (code) => {
-    //             if (code !== 0 && !hasCompleted) {
-    //                 hasCompleted = true;
-    //                 res.status(500).json({
-    //                     success: false,
-    //                     error: `Worker stopped with exit code ${code}`,
-    //                     message: `Worker stopped with exit code ${code}`
-    //                 });
-    //             } else if (code === 0 && !hasCompleted && responseData) {
-    //                 // In case COMPLETE message wasn't received but worker exited normally
-    //                 hasCompleted = true;
-    //                 res.json({
-    //                     success: true,
-    //                     message: 'Параллельный поток ОБНОВЛЕНИЯ БАЗ ИЗ ХМЛ завершился',
-    //                     data: responseData.message
-    //                 });
-    //             }
-    //         });
-    //
-    //     } catch (error) {
-    //         console.error('Ошибка запуска воркера:', error);
-    //         res.status(500).json({
-    //             success: false,
-    //             error: error.message
-    //         });
-    //     }
-    // }
-
-    async importXML(req, res) {
-        console.log('  import XML ⚡ start ⚡ start ⚡ start ⚡ start ⚡ start ⚡')
-        try {
-            const result = await ImportService.importXmlData(global.db);
-            res.json(' БАЗА ОБНОВЛЕНА ' + result);
-        } catch (error) {
-            console.error('Ошибка импорта XML:', error);
-            res.status(500).json({
-                success: false,
-                error: error.message
-            });
-        }
-    }
-
 
     async getList(req, res) {
         try {
@@ -493,17 +406,6 @@ class Controllers {
         }
     }
 
-    async uploadAllPhotos(req, res) {
-        console.log('🐾🐾🐾 Дозаполнение фоток... ☄☄☄ Этот метод переносит все существующие ссылки в фотки ☄☄☄')
-        try {
-            await PhotoPrepareService.uploadAllPhotos()
-            res.json('Фотки скопипрованы с оптимизацией');
-        } catch (error) {
-            console.error('Error uploadAllPhotos:', error);
-            res.status(500).json({error: error.message});
-        }
-    }
-
     async checkDuplicateVINs(req, res) {
         console.log('⚡ Есть ли дубликаты VIN ?...')
         try {
@@ -516,46 +418,6 @@ class Controllers {
         }
     }
 
-    async saveXmlFilesToPublic(req, res) {
-        console.log('⚡ Сохраним XML к себе ...')
-        try {
-            let list = await PrepareXMLService.saveXmlFilesToPublic()
-            res.json(list);
-        } catch (error) {
-            console.error('Error saveXmlFilesToPublic:', error);
-            res.status(500).json({error: error.message});
-        }
-    }
-
-    async getOldPhotoToDelete(req, res) {
-        try {
-            let list = await PrepareXMLService.getOldPhotoToDelete()
-            res.json(list);
-        } catch (error) {
-            console.error('Error getOldPhotoToDelete:', error);
-            res.status(500).json({error: error.message});
-        }
-    }
-
-    async getListExistPhoto(req, res) {
-        try {
-            let list = await PrepareXMLService.getListExistPhoto()
-            res.json(list);
-        } catch (error) {
-            console.error('Error getListExistPhoto:', error);
-            res.status(500).json({error: error.message});
-        }
-    }
-
-    async unnecessaryPhoto(req, res) {
-        try {
-            let list = await PreparePhotoService.unnecessaryPhoto()
-            res.json(list);
-        } catch (error) {
-            console.error('Error getListExistPhoto:', error);
-            res.status(500).json({error: error.message});
-        }
-    }
 
 
 }
