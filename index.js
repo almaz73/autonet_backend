@@ -164,6 +164,15 @@ const frontendPath = path.join(__dirname, '..', 'front');
 app.set('view engine', 'ejs');// Установка EJS как движка шаблонов
 app.use(express.json({ limit: '30mb' }))
 
+// канонический адрес акции — без слеша на конце (см. views/promo.ejs, createSitemap.js)
+app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next()
+    const match = req.path.match(/^\/promo\/([^/]+)\/(?:index\.html)?$/)
+    if (!match) return next()
+    const query = req.originalUrl.slice(req.path.length)
+    res.redirect(301, `/promo/${match[1]}${query}`)
+})
+
 // /services/index.html и подобные дубли: 301 на канонический адрес директории со слешем
 app.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next()
