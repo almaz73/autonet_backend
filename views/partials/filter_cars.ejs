@@ -11,15 +11,14 @@
 <div class="filter-white"<% if (typeof filterActive !== 'undefined' && filterActive) { %> style="margin-bottom: 0"<% } %>>
     <div class="filter-white-back filter-fields">
         <div class="frame-filter__item">
+            <%- include('comb', {name: 'Город'}) %>
+        </div>
+        <div class="frame-filter__item">
             <%- include('comb', {name: 'Марка'}) %>
         </div>
         <div class="frame-filter__item">
             <%- include('comb', {name: 'Модель'}) %>
         </div>
-        <div class="frame-filter__item">
-            <%- include('comb', {name: 'Город'}) %>
-        </div>
-
         <div style="flex-grow: 1">
             <div class="big-combo control-flex" onmousedown="onCard(this)">
                 <span style="width: 60px">Год от:</span>
