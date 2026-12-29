@@ -254,8 +254,12 @@ class GetListService {
 
                 // language=SQLite
                 let query = `SELECT COUNT(*) as totalCount,
+                                    SUM(CASE WHEN COALESCE(ac.old, 1) = 0 THEN 1 ELSE 0 END) as newCount,
+                                    SUM(CASE WHEN COALESCE(ac.old, 1) = 0 THEN 0 ELSE 1 END) as usedCount,
                                     MIN(CASE WHEN ac.price > 0 THEN ac.price END) as lowPrice,
-                                    MAX(CASE WHEN ac.price > 0 THEN ac.price END) as highPrice
+                                    MAX(CASE WHEN ac.price > 0 THEN ac.price END) as highPrice,
+                                    MIN(CASE WHEN ac.prop_year > 0 THEN ac.prop_year END) as yearFrom,
+                                    MAX(CASE WHEN ac.prop_year > 0 THEN ac.prop_year END) as yearTo
                              FROM a_car ac`;
                 if (whereConditions.length > 0) {
                     query += ' WHERE ' + whereConditions.join(' AND ');
@@ -264,8 +268,12 @@ class GetListService {
                 const row = await db.get(query, params);
                 return {
                     totalCount: Number(row.totalCount) || 0,
+                    newCount: Number(row.newCount) || 0,
+                    usedCount: Number(row.usedCount) || 0,
                     lowPrice: Number(row.lowPrice) || 0,
                     highPrice: Number(row.highPrice) || 0,
+                    yearFrom: Number(row.yearFrom) || 0,
+                    yearTo: Number(row.yearTo) || 0,
                 };
             } catch (error) {
                 console.error('Error retrieving car list stats:', error.message);
