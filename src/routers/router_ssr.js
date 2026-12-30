@@ -3985,10 +3985,19 @@ function carHighlights(configuration, max = 4) {
 function carGearboxShort(value) {
     const raw = String(value || '').trim()
     if (!raw) return ''
-    if (/Механ/i.test(raw)) return 'МКПП'
-    if (/Автомат/i.test(raw)) return 'АКПП'
-    if (/Робот/i.test(raw)) return 'РКПП'
-    if (/Вариатор/i.test(raw)) return 'CVT'
+    if (/Механ|^MT$/i.test(raw)) return 'МКПП'
+    if (/Автомат|^AT$/i.test(raw)) return 'АКПП'
+    if (/Робот|^AMT$/i.test(raw)) return 'AMT'
+    if (/Вариатор|^CVT$/i.test(raw)) return 'CVT'
+    return raw
+}
+
+function carDriveShort(value) {
+    const raw = String(value || '').trim()
+    if (!raw) return ''
+    if (/Полн|4WD|AWD/i.test(raw)) return '4WD'
+    if (/Перед|FWD/i.test(raw)) return 'передний'
+    if (/Задн|RWD/i.test(raw)) return 'задний'
     return raw
 }
 
@@ -4022,9 +4031,8 @@ function buildCarSeo(car) {
     const engineLiters = capacity > 0 ? String(Number((capacity / 1000).toFixed(1))) : ''
     const priceText = car.price ? `${formatPrice(car.price)} ₽` : ''
     const priceClause = priceText ? `цена ${priceText}` : 'цену уточняйте в автосалоне'
+    const cityName = String(car.city || '').trim()
     const cityPhrase = car.city ? cityIn(car.city) : ''
-    const cityTitle = car.city ? `, ${cityIn(car.city)}` : ''
-    const priceTitle = priceText ? ` — ${priceText}` : ''
     const color = String(car.color || '').trim()
     const body = String(car.bodyType || '').trim()
     const gearbox = String(car.gearboxType || '').trim()
@@ -4032,20 +4040,26 @@ function buildCarSeo(car) {
     const engineType = String(car.engineType || '').trim()
     const vin = String(car.vin || '').trim()
     const highlights = carHighlights(car.configuration)
-    const vinTitle = vin ? `, VIN …${vin.slice(-6)}` : ''
 
-    const titleExtras = []
-    if (color) titleExtras.push(lowerFirst(color))
-    if (body) titleExtras.push(lowerFirst(body))
-    if (gearbox) titleExtras.push(carGearboxShort(gearbox))
-    if (highlights[0]) {
-        const candidate = `Купить ${brandModel} ${year} ${isNew ? 'новый' : 'с пробегом'}, `
-            + [...titleExtras, highlights[0]].join(', ') + vinTitle + cityTitle + priceTitle
-        if (candidate.length <= 145) titleExtras.push(highlights[0])
+    const titleBase = [brandModel, year].filter(Boolean).join(' ')
+    let title
+    if (isNew) {
+        const enginePart = [engineLiters, carGearboxShort(gearbox)].filter(Boolean).join(' ')
+        const techParts = [enginePart, power ? `${power} л.с.` : ''].filter(Boolean)
+        title = `${titleBase} новый${cityPhrase ? ` ${cityPhrase}` : ''}`
+            + (priceText ? ` — ${priceText}` : '')
+            + (techParts.length ? `, ${techParts.join(', ')}` : '')
+    } else {
+        const priceCity = [priceText, cityName].filter(Boolean).join(', ')
+        const extras = []
+        if (gearbox) extras.push(carGearboxShort(gearbox))
+        if (drive) extras.push(carDriveShort(drive))
+        if (mileage > 0) extras.push(`${formatPrice(mileage)} км`)
+        title = titleBase
+            + (priceCity ? `: ${priceCity}` : '')
+            + ' — с пробегом'
+            + (extras.length ? `, ${extras.join(', ')}` : '')
     }
-    const title = `Купить ${brandModel} ${year} ${isNew ? 'новый' : 'с пробегом'}`
-        + (titleExtras.length ? `, ${titleExtras.join(', ')}` : '')
-        + vinTitle + cityTitle + priceTitle
 
     const detailParts = []
     if (color) detailParts.push(`${lowerFirst(color)} цвет`)
