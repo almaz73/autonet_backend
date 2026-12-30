@@ -31,14 +31,14 @@ function priceSlugs(price) {
 
 function carToken(car) {
     return sha1(JSON.stringify([
-        car.id, car.linkId, car.brand, car.model, car.year, car.price,
+        car.id, car.linkId, car.vin, car.brand, car.model, car.year, car.price,
         car.milleage, car.city, car.old, car.images,
     ]))
 }
 
 export function carCardSignature(car) {
     return sha1(JSON.stringify([
-        car.id, car.linkId, car.brand, car.model, car.year, car.price,
+        car.id, car.linkId, car.vin, car.brand, car.model, car.year, car.price,
         car.milleage, car.city, car.old, car.images, car.description,
         car.body, car.gearbox,
     ]))

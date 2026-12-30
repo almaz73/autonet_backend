@@ -7,7 +7,7 @@ import {FolderForSitemap, isLocal} from "../constants.js";
 import {open} from 'sqlite';
 import sqlite3 from 'sqlite3';
 import {sitePages} from '../../sitePages.js'
-import {catalogSlug, carFriendly, carPath, buildModelClusters, clusterCityCounts} from '../shared/catalogUrls.js'
+import {catalogSlug, carVin, carPath, buildModelClusters, clusterCityCounts} from '../shared/catalogUrls.js'
 import {bodyInfo, GEARBOXES, PRICE_BUCKETS} from '../shared/filterLandings.js'
 import {
     MODEL_INITIAL_MIN_CARS,
@@ -185,6 +185,7 @@ async function loadCatalogSignatures() {
         const cars = await db.all(`
             SELECT ac.id,
                    ac.prop_guarantee as linkId,
+                   ac.prop_VIN as vin,
                    ac.prop_brand as brand,
                    ac.prop_model as model,
                    ac.prop_year as year,
@@ -631,6 +632,7 @@ async function addAllAuto() {
     let allAuto = await db.all(`
         SELECT ac.id,
                ac.prop_guarantee as linkId,
+               ac.prop_VIN       as vin,
                ac.prop_brand     as brand,
                ac.prop_model     as model,
                ac.prop_year      as year,
@@ -696,15 +698,11 @@ async function addAllAuto() {
     for (let car of allAuto) {
         // одинаковые новые авто оставляем в карте одной канонической карточкой
         if (!isPrimaryNewCar(car, primaryNewCars)) continue
-        // без марки или модели адрес карточки превращается в /cars///... и не открывается
+        // без марки, модели или VIN адрес карточки не канонический — в sitemap только VIN-URL
         const brandValue = String(car.brand ?? '').trim()
         const modelValue = String(car.model ?? '').trim()
-        if (!brandValue || !modelValue) continue
-        // тот же канон, что отдаёт SSR: бренд и модель слагами
-        // адрес берём сохранённый при публикации (у новых он «...-new-vin»),
-        // пересчёт из полей дал бы всем новым одинаковый «0км»
-        const friendly = String(car.linkId || '').trim()
-            || carFriendly(car.year, car.city, car.price, car.milleage)
+        const friendly = carVin(car.vin)
+        if (!brandValue || !modelValue || !friendly) continue
         const link = carPath(brandValue, modelValue, friendly)
         const loc = SITE_ORIGIN + link
         if (linksByLoc.has(normalizeLoc(loc))) continue

@@ -7,6 +7,7 @@ import {
 import fs from 'fs';
 import path from "path";
 import {catalogSlug} from '../shared/catalogUrls.js';
+import {transliterate} from '../shared/transliterate.js';
 import {
     newCarGroupMatchSql,
     newCarGroupParams,
@@ -102,9 +103,49 @@ function autoTypeSql(autoType) {
     return ''
 }
 
+const CAR_CARD_SELECT = `
+    ac.id,
+    ac.price,
+    COALESCE(NULLIF(UPPER(TRIM(ac.prop_VIN)), ''), ac.prop_guarantee) as linkId,
+    ac.prop_brand             as brand,
+    ac.prop_model             as model,
+    sec.id                    as brandId,
+    ac.prop_city              as city,
+    ac.prop_milleage          as milleage,
+    ac.prop_color             as color,
+    ac.prop_engine_capacity   as engineCapacity,
+    ac.prop_engine_type       as engineType,
+    ac.prop_power             as enginePower,
+    ac.prop_transmission_type as gearboxType,
+    ac.prop_drive             as driveType,
+    ac.prop_body_type         as bodyType,
+    ac.prop_steering_wheel    as wheelType,
+    ac.prop_address           as fullAddress,
+    ac.prop_options           as configuration,
+    ac.prop_description       as description,
+    ac.prop_year              as yearReleased,
+    COALESCE(ac.old, 1)       as old,
+    ac.prop_VIN               as vin,
+    ac.images`
+
+function mapCarCardRow(row, isSmallPhoto) {
+    if (!row) return null
+    row.description = sanitizeCarDescription(row.description)
+    if (row.images) {
+        const typePhoto = isSmallPhoto === 'true' ? '_small.webp' : '_big.webp'
+        row.images = row.images.split(',').map(url => url.trim()).map(el => '/pub_auto/' + el.split('/').pop().split('.')[0] + typePhoto)
+    }
+    return row
+}
+
+function carCityKey(city) {
+    return transliterate(String(city ?? '').replaceAll(' ', '')).toLowerCase()
+}
+
 class CityListService {
     async getAutoByParams(brand, model, linkId, isSmallPhoto) {
         const result = await this.getAutoByLinkId(linkId, isSmallPhoto)
+            || await this.getAutoByLegacyLinkId(brand, model, linkId, isSmallPhoto)
         if (!result) return null
 
         // адрес карточки может прийти слагами: «vaz-lada» вместо «ВАЗ (LADA)»
@@ -115,58 +156,86 @@ class CityListService {
         return result
     }
 
-    // поиск по linkId без учёта регистра: строчные и старые варианты адреса
-    // должны редиректить на канон, а не отдавать 410
+    // поиск по linkId без учёта регистра: VIN или старый сгенерированный адрес
     async getAutoByLinkId(linkId, isSmallPhoto) {
         const db = global.db
         try {
-            // Query the a_car table and join with a_section to get the brandId
+            const value = String(linkId ?? '').trim()
+            if (!value) return null
             // language=SQLite
-            const result = await db.get(`
-                SELECT ac.id,
-                       ac.price,
-                       ac.prop_guarantee         as linkId,
-                       ac.prop_brand             as brand,
-                       ac.prop_model             as model,
-                       sec.id                    as brandId,
-                       ac.prop_city              as city,
-                       ac.prop_milleage          as milleage,
-                       ac.prop_color             as color,
-                       ac.prop_engine_capacity   as engineCapacity,
-                       ac.prop_engine_type       as engineType,
-                       ac.prop_power             as enginePower,
-                       ac.prop_transmission_type as gearboxType,
-                       ac.prop_drive             as driveType,
-                       ac.prop_body_type         as bodyType,
-                       ac.prop_steering_wheel    as wheelType,
-                       ac.prop_address           as fullAddress,
-                       ac.prop_options           as configuration,
-                       ac.prop_description       as description,
-                       ac.prop_year              as yearReleased,
-                       COALESCE(ac.old, 1)       as old,
-                       ac.prop_VIN               as vin,
-                       ac.images
-
+            let result = await db.get(`
+                SELECT ${CAR_CARD_SELECT}
                 FROM a_car ac
                          LEFT JOIN a_section sec ON UPPER(ac.prop_brand) = UPPER(sec.brand)
-                WHERE UPPER(ac.prop_guarantee) = UPPER(?)
-                LIMIT 1`, [linkId]);
+                WHERE UPPER(ac.prop_VIN) = UPPER(?) OR UPPER(ac.prop_guarantee) = UPPER(?)
+                ORDER BY CASE WHEN UPPER(ac.prop_VIN) = UPPER(?) THEN 0 ELSE 1 END
+                LIMIT 1`, [value, value, value]);
+
+            if (!result) {
+                const newSuffix = value.match(/-new-(.+)$/i)?.[1]
+                if (newSuffix) {
+                    // language=SQLite
+                    result = await db.get(`
+                        SELECT ${CAR_CARD_SELECT}
+                        FROM a_car ac
+                                 LEFT JOIN a_section sec ON UPPER(ac.prop_brand) = UPPER(sec.brand)
+                        WHERE UPPER(ac.prop_VIN) = UPPER(?) OR LOWER(ac.id) = LOWER(?)
+                        LIMIT 1`, [newSuffix, newSuffix]);
+                }
+            }
 
             if (!result) {
                 console.log('No car found with link:', linkId);
-                return null; // Return null if no car is found with the given guid
+                return null;
             }
-
-            result.description = sanitizeCarDescription(result.description)
-
-            if (result.images) {
-                result.images = result.images.split(',').map(url => url.trim())
-                let typePhoto = isSmallPhoto === 'true' ? '_small.webp' : '_big.webp'
-                result.images = result.images.map(el => '/pub_auto/' + el.split('/').pop().split('.')[0] + typePhoto)
-            }
-            return result;
+            return mapCarCardRow(result, isSmallPhoto);
         } catch (error) {
             console.error('Error retrieving car info from a_car table:', error.message);
+            throw error;
+        }
+    }
+
+    // старый URL с ценой/пробегом: ищем ту же машину по модели, году, городу и ближайшему пробегу/цене
+    async getAutoByLegacyLinkId(brand, model, linkId, isSmallPhoto) {
+        const match = String(linkId ?? '').match(/^(\d{4})-(.+)-(\d+)-(\d+)km$/i)
+        if (!match) return null
+        const brandSlug = catalogSlug(brand)
+        const modelSlug = catalogSlug(model)
+        if (!brandSlug || !modelSlug) return null
+
+        const year = Number(match[1])
+        const cityKey = match[2].toLowerCase()
+        const price = Number(match[3])
+        const mileage = Number(match[4])
+        const db = global.db
+        try {
+            // language=SQLite
+            const rows = await db.all(`
+                SELECT ${CAR_CARD_SELECT}
+                FROM a_car ac
+                         LEFT JOIN a_section sec ON UPPER(ac.prop_brand) = UPPER(sec.brand)
+                WHERE CAST(ac.prop_year AS INTEGER) = ?`, [year])
+
+            let best = null
+            let bestMileageDiff = Infinity
+            let bestPriceDiff = Infinity
+            for (const row of rows) {
+                if (catalogSlug(row.brand) !== brandSlug || catalogSlug(row.model) !== modelSlug) continue
+                if (carCityKey(row.city) !== cityKey) continue
+
+                const mileageDiff = Math.abs((Number(row.milleage) || 0) - mileage)
+                const priceDiff = Math.abs((Number(row.price) || 0) - price)
+                const priceLimit = Math.max(50000, (Number(row.price) || 0) * 0.15)
+                if (mileageDiff > 2000 && priceDiff > priceLimit) continue
+                if (mileageDiff < bestMileageDiff || (mileageDiff === bestMileageDiff && priceDiff < bestPriceDiff)) {
+                    best = row
+                    bestMileageDiff = mileageDiff
+                    bestPriceDiff = priceDiff
+                }
+            }
+            return mapCarCardRow(best, isSmallPhoto)
+        } catch (error) {
+            console.error('Error retrieving legacy car info from a_car table:', error.message);
             throw error;
         }
     }
@@ -179,9 +248,10 @@ class CityListService {
             // language=SQLite
             return await db.get(`
                 SELECT ac.id,
-                       ac.prop_guarantee as linkId,
+                       COALESCE(NULLIF(UPPER(TRIM(ac.prop_VIN)), ''), ac.prop_guarantee) as linkId,
                        ac.prop_brand     as brand,
-                       ac.prop_model     as model
+                       ac.prop_model     as model,
+                       ac.prop_VIN       as vin
                 FROM a_car ac
                 WHERE COALESCE(ac.old, 1) = 0
                   AND ${newCarGroupMatchSql('ac')}
@@ -201,7 +271,8 @@ class CityListService {
             return await db.get(`
                 SELECT prop_brand     as brand,
                        prop_model     as model,
-                       prop_guarantee as linkId
+                       COALESCE(NULLIF(UPPER(TRIM(prop_VIN)), ''), prop_guarantee) as linkId,
+                       prop_VIN       as vin
                 FROM a_car
                 WHERE UPPER(prop_VIN) = UPPER(?)
                 LIMIT 1`, [vin]) || null
@@ -335,7 +406,7 @@ class CityListService {
             // language=SQLite
             let query = `
                 SELECT ac.id,
-                       ac.prop_guarantee         as linkId,
+                       COALESCE(NULLIF(UPPER(TRIM(ac.prop_VIN)), ''), ac.prop_guarantee) as linkId,
                        ac.prop_brand             as brand,
                        ac.prop_model             as model,
                        ac.prop_year              as yearReleased,
@@ -352,6 +423,7 @@ class CityListService {
                        ac.prop_city              as city,
                        ac.prop_steering_wheel    as wheelType,
                        COALESCE(ac.old, 1)       as old,
+                       ac.prop_VIN               as vin,
                        ac.images
                 FROM a_car ac
                 WHERE ac.id IN (${pageIds.map(() => '?').join(',')})
@@ -677,7 +749,7 @@ class CityListService {
             // language=SQLite
             const items = await db.all(`
                 SELECT ac.id,
-                       ac.prop_guarantee         as linkId,
+                       COALESCE(NULLIF(UPPER(TRIM(ac.prop_VIN)), ''), ac.prop_guarantee) as linkId,
                        ac.prop_brand             as brand,
                        ac.prop_model             as model,
                        ac.prop_year              as yearReleased,
@@ -694,6 +766,7 @@ class CityListService {
                        ac.prop_city              as city,
                        ac.prop_steering_wheel    as wheelType,
                        COALESCE(ac.old, 1)       as old,
+                       ac.prop_VIN               as vin,
                        ac.images
                 FROM a_car ac
                 WHERE ${where}
@@ -1140,7 +1213,7 @@ class CityListService {
             // language=SQLite
             return await db.all(`
                 SELECT ac.id,
-                       ac.prop_guarantee         as linkId,
+                       COALESCE(NULLIF(UPPER(TRIM(ac.prop_VIN)), ''), ac.prop_guarantee) as linkId,
                        ac.prop_brand             as brand,
                        ac.prop_model             as model,
                        ac.prop_year              as year,

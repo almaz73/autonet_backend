@@ -4,6 +4,7 @@ import {
     catalogSlug,
     carFriendly,
     carPath,
+    carVin,
     buildModelClusters
 } from './catalogUrls.js'
 import {CATALOG_ADD_MIN_CARS} from './catalogVisibility.js'
@@ -101,8 +102,9 @@ function carParams(car) {
 }
 
 function carUrl(car) {
-    const linkId = car.linkId || carFriendly(car.year, car.city, car.price, car.mileage)
-    return SITE_ORIGIN + carPath(car.brand, car.model, linkId)
+    const segment = carVin(car.vin) || String(car.linkId || '').trim()
+        || carFriendly(car.year, car.city, car.price, car.mileage)
+    return SITE_ORIGIN + carPath(car.brand, car.model, segment)
 }
 
 // сет — страница каталога (марка, модель, город), в сниппет которой Яндекс подмешивает

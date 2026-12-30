@@ -292,7 +292,7 @@ class GetListService {
             //  language=SQLite
             let baseQuery = `
                 SELECT ac.id,
-                       ac.prop_guarantee         as linkId,
+                       COALESCE(NULLIF(UPPER(TRIM(ac.prop_VIN)), ''), ac.prop_guarantee) as linkId,
                        ac.prop_brand             as brand,
                        ac.prop_model             as model,
                        ac.prop_year              as yearReleased,
@@ -309,6 +309,7 @@ class GetListService {
                        ac.prop_city              as city,
                        ac.prop_steering_wheel    as wheelType,
                        COALESCE(ac.old, 1)       as old,
+                       ac.prop_VIN               as vin,
                        ac.images
 
                 FROM a_car ac
@@ -409,7 +410,7 @@ class GetListService {
             const nonPassengerOrder = `ORDER BY CASE WHEN COALESCE(ac.prop_body_type, '') IN (${bodyPlaceholders}) THEN 1 ELSE 0 END, ac.id`
             const selectFields = `
                     SELECT ac.id,
-                           ac.prop_guarantee         as linkId,
+                           COALESCE(NULLIF(UPPER(TRIM(ac.prop_VIN)), ''), ac.prop_guarantee) as linkId,
                            ac.prop_brand             as brand,
                            ac.prop_model             as model,
                            ac.prop_year              as yearReleased,
@@ -426,6 +427,7 @@ class GetListService {
                            ac.prop_city              as city,
                            ac.prop_steering_wheel    as wheelType,
                            COALESCE(ac.old, 1)       as old,
+                           ac.prop_VIN               as vin,
                            ac.images
                     FROM a_car ac
                     WHERE ac.price > 400000

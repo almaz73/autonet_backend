@@ -7,7 +7,7 @@ import {
     getNewAutoIds,
     isFreshNewAutoIds,
 } from "../../constants.js";
-import {carLinkId, carPath} from '../../shared/catalogUrls.js';
+import {carVin, carPath} from '../../shared/catalogUrls.js';
 import fs from "fs";
 import xml2js from "xml2js";
 import path from "path";
@@ -141,26 +141,20 @@ async function getNewCarLinks_NewBD_Sitemap(newDbRows, autoLinksFromSitemap) {
     if (!newDbRows) return
 
     for (let car of newDbRows) {
-        const friendly = carLinkId({
-            year: car.year,
-            city: car.sity,
-            price: car.price,
-            mileage: car.milleage,
-            old: car.old,
-            vin: car.vin,
-            id: car.id,
-        })
-        let dbLink = 'https://xn--80aej9aped4f.xn--p1ai' + carPath(car.brand, car.model, friendly)
-        let found = autoLinksFromSitemap.find(el => el.loc === dbLink)
-        if (found) {
-            found.mark = true
-        } else {
-            if (!newLinks.includes(dbLink)) {
-                newAuto.push(dbLink)
-                newLinks.push(dbLink)
-            }
-            if (!newAutoIDS.includes(car.id)) {
-                newAutoIDS.push(car.id)
+        const friendly = carVin(car.vin)
+        if (friendly) {
+            let dbLink = 'https://xn--80aej9aped4f.xn--p1ai' + carPath(car.brand, car.model, friendly)
+            let found = autoLinksFromSitemap.find(el => el.loc === dbLink)
+            if (found) {
+                found.mark = true
+            } else {
+                if (!newLinks.includes(dbLink)) {
+                    newAuto.push(dbLink)
+                    newLinks.push(dbLink)
+                }
+                if (!newAutoIDS.includes(car.id)) {
+                    newAutoIDS.push(car.id)
+                }
             }
         }
         // фото проверяем у всех авто: файл мог пропасть из папки, а ссылка в БД осталась

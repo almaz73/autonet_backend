@@ -13,7 +13,9 @@ import {FolderForSitemap, FolderNewsPhotos, manifest_links, refreshManifest} fro
 import {
     catalogSlug,
     carFriendly,
+    carCanonicalSegment,
     carPath,
+    carVin,
     buildModelClusters,
     buildCityMap,
     clusterCityCounts
@@ -1671,6 +1673,8 @@ router.get('/', indexPage);                                 // Главная с
 
 router.get('/cars', withPageCache(carsList));                              // Страница витрины /cars
 router.get('/cars/:number(\\d+)', withPageCache(carsList));                // Страница витрины /cars
+// карточка по VIN: явный маршрут раньше городских и посадочных, чтобы строчный VIN не ушёл в фильтр
+router.get('/cars/:brand([^/]+)/:model([^/]+)/:linkId([A-Za-z0-9]{17})', withPageCache(carAlone));
 
 // город × марка: «марка/город» занята моделью, поэтому городской срез идёт городом вперёд.
 // маршруты выше общих: иначе «used|new» и модель перехватят город вместо carsCityBrand
@@ -3350,8 +3354,8 @@ function buildCarsView(items) {
             + ', ' + escapeHtml(el.driveType || '')
             + (el.engineType ? ', ' + escapeHtml(el.engineType) : '')
 
-        // сохранённый адрес: у новых он с сегментом new-vin, иначе все дали бы «0км»
-        const frendly = String(el.linkId || '').trim()
+        // канонический сегмент карточки — VIN; старый linkId оставляем только для записей без VIN
+        const frendly = carCanonicalSegment(el)
             || carFriendly(el.yearReleased, el.city, el.price, el.milleage)
 
         return {
@@ -3769,7 +3773,7 @@ const SCHEMA_MAX_ITEMS = 10
 const NON_PASSENGER_BODY_TYPE_SET = new Set(NON_PASSENGER_BODY_TYPES)
 
 function absoluteCarUrl(car) {
-    const friendly = String(car.linkId || '').trim()
+    const friendly = carCanonicalSegment(car)
         || carFriendly(car.yearReleased, car.city, car.price, car.milleage)
     return SCHEMA_SITE + carPath(car.brand || '', car.model || '', friendly)
 }
@@ -4156,14 +4160,14 @@ async function getSimilarCarCards(carData, limit = 4) {
     if (carData.city) attempts.push({city: carData.city, autoType})
 
     const seenIds = new Set([String(carData.id)])
-    const seenLinks = new Set([String(carData.linkId || '').toUpperCase()])
+    const seenLinks = new Set([(carVin(carData.vin) || String(carData.linkId || '').trim()).toUpperCase()])
     const items = []
     for (const filters of attempts) {
         if (items.length >= limit) break
         const list = await GetListService.getList({...filters, limit: limit * 3 + 4, offset: 0}).catch(() => null)
         for (const item of list?.items || []) {
             const id = String(item.id)
-            const link = String(item.linkId || '').toUpperCase()
+            const link = (carVin(item.vin) || String(item.linkId || '').trim()).toUpperCase()
             if (seenIds.has(id) || (link && seenLinks.has(link))) continue
             seenIds.add(id)
             if (link) seenLinks.add(link)
@@ -4195,7 +4199,7 @@ function buildCarSchema(car, url, description = '') {
         ...(description ? {description} : {}),
         brand: {'@type': 'Brand', name: car.brand},
         model: car.model,
-        ...(car.linkId ? {sku: String(car.linkId)} : {}),
+        ...((carVin(car.vin) || String(car.linkId || '').trim()) ? {sku: carVin(car.vin) || String(car.linkId).trim()} : {}),
         productionDate: String(car.yearReleased),
         vehicleModelDate: String(car.yearReleased),
         modelDate: String(car.yearReleased),
@@ -4302,17 +4306,18 @@ async function carAlone(req, res) {
         const cssFiles = collectCss(manifest_links, 'cars/car.html')
 
         let carData = await A_car.getAutoByLinkId(linkId)
+        if (!carData) carData = await A_car.getAutoByLegacyLinkId(brand, model, linkId)
 
         // авто удалено: 410 Gone, чтобы адрес ушёл из индекса, а не склеивался с посадочной
         if (!carData) {
             return sendGone(res, pageAssets())
         }
 
-        // один канонический адрес карточки: бренд и модель в нижнем регистре, как у посадочных.
-        // строчные варианты и старые адреса вида /cars/VAZ(LADA)/... уходят сюда одним 301
+        // один канонический адрес карточки: бренд, модель и VIN.
+        // строчные варианты и старые адреса с ценой/пробегом уходят сюда одним 301
         const brandSlugValue = brandSlug(carData.brand || '')
         const modelSlugValue = catalogSlug(carData.model || '')
-        const selfPath = carPath(carData.brand, carData.model, carData.linkId)
+        const selfPath = carPath(carData.brand, carData.model, carCanonicalSegment(carData))
         if (decodePath(req.path) !== selfPath) {
             const queryIndex = req.originalUrl.indexOf('?')
             const query = queryIndex === -1 ? '' : req.originalUrl.slice(queryIndex)
@@ -4325,8 +4330,9 @@ async function carAlone(req, res) {
         let canonicalPath = selfPath
         if (isNew) {
             const primary = await A_car.getNewCarPrimary(carData).catch(() => null)
-            if (primary && primary.linkId && String(primary.id) !== String(carData.id)) {
-                canonicalPath = carPath(primary.brand || carData.brand, primary.model || carData.model, primary.linkId)
+            const primarySegment = carCanonicalSegment(primary)
+            if (primary && primarySegment && String(primary.id) !== String(carData.id)) {
+                canonicalPath = carPath(primary.brand || carData.brand, primary.model || carData.model, primarySegment)
             }
         }
 
@@ -4446,8 +4452,8 @@ async function legacyReserve(req, res, next) {
         return next()
     }
 
-    if (car && car.brand && car.linkId) {
-        return res.redirect(301, carPath(car.brand, car.model, car.linkId))
+    if (car && car.brand && carCanonicalSegment(car)) {
+        return res.redirect(301, carPath(car.brand, car.model, carCanonicalSegment(car)))
     }
 
     return sendGone(res, pageAssets())

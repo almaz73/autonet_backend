@@ -27,6 +27,15 @@ export function carLinkId({year, city, price, mileage, old, vin, id}) {
     return carFriendly(year, city, price, mileage)
 }
 
+// VIN — стабильная часть канонического адреса карточки, регистр приводим к верхнему
+export function carVin(value) {
+    return String(value ?? '').trim().toUpperCase()
+}
+
+export function carCanonicalSegment(car) {
+    return carVin(car?.vin) || String(car?.linkId ?? '').trim()
+}
+
 // канонический адрес карточки: бренд и модель — те же слаги, что у посадочных,
 // поэтому /cars/VAZ(LADA)/Granta/... и /cars/Hyundai/i30/... уходят в один регистр
 export function carPath(brand, model, friendly) {

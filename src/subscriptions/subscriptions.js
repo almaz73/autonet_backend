@@ -13,6 +13,7 @@ import {
     clusterCityCounts,
     carPath,
     carFriendly,
+    carVin,
 } from '../shared/catalogUrls.js'
 import {bodyInfo, GEARBOX_BY_SLUG, PRICE_BY_SLUG} from '../shared/filterLandings.js'
 
@@ -370,8 +371,9 @@ function parseSentIds(value) {
 }
 
 function carHref(car) {
-    const linkId = car.linkId || carFriendly(car.yearReleased, car.city, car.price, car.milleage)
-    return SITE_ORIGIN + carPath(car.brand, car.model, linkId)
+    const segment = carVin(car.vin) || String(car.linkId || '').trim()
+        || carFriendly(car.yearReleased, car.city, car.price, car.milleage)
+    return SITE_ORIGIN + carPath(car.brand, car.model, segment)
 }
 
 function carTextLine(car, index) {
