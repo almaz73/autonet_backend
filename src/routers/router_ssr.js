@@ -786,7 +786,7 @@ function buildDealerView(dealer, options = {}) {
 }
 
 // schema.org AutoDealer для карточки на городской странице
-function buildDealerSchema(view) {
+function buildDealerSchemaData(view, withContext = true) {
     const dealer = view.dealer
     const point = parseCoords(dealer.coords)
     const phone = view.tels.length ? view.tels[0].href.replace(/^tel:/, '') : ''
@@ -794,8 +794,8 @@ function buildDealerSchema(view) {
         ? (/^https?:\/\//.test(view.photoUrl) ? view.photoUrl : `${SITE_ORIGIN}${view.photoUrl}`)
         : `${SITE_ORIGIN}/st/auto.webp`
 
-    const schema = {
-        '@context': 'https://schema.org',
+    return {
+        ...(withContext ? {'@context': 'https://schema.org'} : {}),
         '@type': 'AutoDealer',
         name: `Автосеть.РФ — ${dealer.city}, ${view.addressText}`,
         url: `${SITE_ORIGIN}${dealer.link}`,
@@ -810,8 +810,78 @@ function buildDealerSchema(view) {
         },
         ...(point ? {geo: {'@type': 'GeoCoordinates', latitude: point.lat, longitude: point.lon}} : {}),
     }
+}
 
-    return JSON.stringify(schema).replaceAll('<', '\\u003c')
+function buildDealerSchema(view) {
+    return JSON.stringify(buildDealerSchemaData(view)).replaceAll('<', '\\u003c')
+}
+
+const DEALER_ATTRIBUTES = ['id', 'city', 'url', 'coords', 'address', 'tel', 'days', 'profile', 'brands', 'email', 'link']
+
+function normalizeCityName(value) {
+    return String(value ?? '').trim().toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ')
+}
+
+function addressTokens(value) {
+    const text = String(value ?? '')
+        .replace(/<br\s*\/?>/gi, ' ')
+        .toLowerCase()
+        .replace(/ё/g, 'е')
+    return (text.match(/[a-zа-я0-9]+/g) || []).filter(token => token.length >= 2 || /\d/.test(token))
+}
+
+function editDistance(a, b) {
+    const previous = Array.from({length: b.length + 1}, (_, index) => index)
+    for (let i = 1; i <= a.length; i++) {
+        let current = [i]
+        for (let j = 1; j <= b.length; j++) {
+            current[j] = Math.min(
+                previous[j] + 1,
+                current[j - 1] + 1,
+                previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+            )
+        }
+        previous.splice(0, previous.length, ...current)
+    }
+    return previous[b.length]
+}
+
+function addressTokenMatches(a, b) {
+    if (a === b) return true
+    if (/\d/.test(a) || /\d/.test(b)) return false
+    if (a.length < 5 || b.length < 5) return false
+    return editDistance(a, b) <= 1
+}
+
+function dealerAddressScore(carTokens, dealerTokens) {
+    let score = 0
+    for (const token of new Set(carTokens)) {
+        if (!dealerTokens.some(dealerToken => addressTokenMatches(token, dealerToken))) continue
+        score += /\d/.test(token) ? 3 : token.length >= 5 ? 2 : 1
+    }
+    return score
+}
+
+// салон, где стоит машина: сначала совпадение города, затем ближайший адрес
+async function findCarDealer(car) {
+    const cityName = normalizeCityName(car?.city)
+    if (!cityName) return null
+    const rows = await dealers.findAll({attributes: DEALER_ATTRIBUTES, raw: true}).catch(() => [])
+    const inCity = rows.filter(row => normalizeCityName(row.city) === cityName)
+    if (!inCity.length) return null
+    if (inCity.length === 1) return inCity[0]
+
+    const carTokens = addressTokens(car.fullAddress)
+    let best = null
+    let bestScore = -1
+    for (const row of inCity) {
+        const score = dealerAddressScore(carTokens, addressTokens(row.address))
+        if (score > bestScore) {
+            best = row
+            bestScore = score
+        }
+    }
+    return best
 }
 
 /** КОНЕЦ подготовка к работе с отдельными контактами **/
@@ -3903,19 +3973,6 @@ function buildCarsSchema(items, {totalCount, brand, model, city, page, brandName
     return JSON.stringify(aggregateProduct ? [schema, aggregateProduct] : schema).replaceAll('<', '\\u003c')
 }
 
-// словари для schema.org: в базе значения на русском, разметка ждёт английские
-const CAR_BODY_SCHEMA = {
-    'Седан': 'Sedan',
-    'Хетчбэк': 'Hatchback',
-    'Универсал': 'Station Wagon',
-    'Внедорожник': 'SUV',
-    'Лифтбек': 'Liftback',
-    'Пикап': 'Pickup',
-    'Купе': 'Coupe',
-    'Минивэн': 'Minivan',
-    'Фургон': 'Van',
-    'Автобус': 'Bus',
-}
 const CAR_GEARBOX_SCHEMA = {
     'Механическая': 'Manual',
     'Автоматическая': 'Automatic',
@@ -4013,6 +4070,16 @@ function carGearboxProse(value) {
     if (/Робот/i.test(raw)) return 'роботизированная коробка передач'
     if (/Вариатор/i.test(raw)) return 'вариатор'
     return `${lowerFirst(raw)} коробка передач`
+}
+
+function carGearboxGenitive(value) {
+    const raw = String(value || '').trim()
+    if (!raw) return ''
+    if (/Механ/i.test(raw)) return 'механической коробки передач'
+    if (/Автомат/i.test(raw)) return 'автоматической коробки передач'
+    if (/Робот/i.test(raw)) return 'роботизированной коробки передач'
+    if (/Вариатор/i.test(raw)) return 'вариатора'
+    return `${lowerFirst(raw)} коробки передач`
 }
 
 function carEngineProse(value) {
@@ -4124,7 +4191,6 @@ function buildCarSeo(car) {
         const bodyColor = [body ? `кузов — ${lowerFirst(body)}` : '', color ? `цвет — ${lowerFirst(color)}` : ''].filter(Boolean)
         whyBuy.push(`${bodyColor.join(', ')}.`.replace(/^./, char => char.toUpperCase()))
     }
-    if (vin) whyBuy.push(`VIN конкретного экземпляра — ${vin}.`)
     if (car.city) whyBuy.push(`Автомобиль находится ${cityIn(car.city)} — можно записаться на осмотр и проверить его вживую.`)
     whyBuy.push(`Оформление — в автосалоне Автосеть.РФ: доступны кредит и трейд-ин${priceText ? `, цена — ${priceText}` : ''}.`)
 
@@ -4138,7 +4204,7 @@ function buildCarSeo(car) {
         if (age >= 5) whatCheck.push(`Автомобиль ${year} года — уточните количество владельцев и историю обслуживания.`)
         if (gearbox) {
             if (/Механ/i.test(gearbox)) whatCheck.push('Проверьте работу сцепления и чёткость переключения передач на тест-драйве.')
-            else whatCheck.push(`Проверьте работу ${carGearboxProse(gearbox)} на прогретом автомобиле, без рывков и посторонних шумов.`)
+            else whatCheck.push(`Проверьте работу ${carGearboxGenitive(gearbox)} на прогретом автомобиле, без рывков и посторонних шумов.`)
         }
         if (/Дизел/i.test(engineType)) whatCheck.push('Для дизельного двигателя проверьте состояние топливной системы и отсутствие ошибок.')
         else if (/Гибрид|Электро/i.test(engineType)) whatCheck.push('Проверьте состояние высоковольтной батареи и запас хода.')
@@ -4179,17 +4245,24 @@ async function getSimilarCarCards(carData, limit = 4) {
 }
 
 // schema.org Car + Offer для карточки авто: разметка на тех же данных, что видны на странице
-function buildCarSchema(car, url, description = '') {
+function buildCarSchema(car, url, description = '', dealer = null) {
     const mileage = Number(car.milleage)
     const capacity = Number(car.engineCapacity)
     const power = Number(car.enginePower)
     const hasMileage = Number.isFinite(mileage) && mileage > 0
     const hasDisplacement = Number.isFinite(capacity) && capacity > 0
     const hasPower = Number.isFinite(power) && power > 0
+    const vin = carVin(car.vin)
     const images = (Array.isArray(car.images) ? car.images : []).map(src => {
         const big = src.replace('_small.webp', '_big.webp')
         return /^https?:\/\//.test(big) ? big : `${SCHEMA_SITE}${big.startsWith('/') ? '' : '/'}${big}`
     })
+    const today = new Date()
+    const priceValidUntil = new Date(today.getTime() + 30 * 24 * 60 * 60 * 1000)
+    const isoDate = date => date.toISOString().slice(0, 10)
+    const seller = dealer
+        ? buildDealerSchemaData(buildDealerView(dealer, {map: false}), false)
+        : {'@type': 'Organization', name: 'Автосеть.РФ', url: SCHEMA_SITE}
 
     const schema = {
         '@context': 'https://schema.org',
@@ -4199,14 +4272,14 @@ function buildCarSchema(car, url, description = '') {
         ...(description ? {description} : {}),
         brand: {'@type': 'Brand', name: car.brand},
         model: car.model,
-        ...((carVin(car.vin) || String(car.linkId || '').trim()) ? {sku: carVin(car.vin) || String(car.linkId).trim()} : {}),
+        ...(vin ? {vehicleIdentificationNumber: vin} : {}),
         productionDate: String(car.yearReleased),
         vehicleModelDate: String(car.yearReleased),
         modelDate: String(car.yearReleased),
         url,
         image: images.length ? images : `${SCHEMA_SITE}/st/auto.webp`,
         ...(car.color ? {color: car.color} : {}),
-        ...(car.bodyType ? {bodyType: CAR_BODY_SCHEMA[car.bodyType] || car.bodyType} : {}),
+        ...(car.bodyType ? {bodyType: car.bodyType} : {}),
         ...(hasMileage ? {mileageFromOdometer: {'@type': 'QuantitativeValue', value: mileage, unitCode: 'KMT'}} : {}),
         ...(car.gearboxType ? {vehicleTransmission: CAR_GEARBOX_SCHEMA[car.gearboxType] || car.gearboxType} : {}),
         ...(car.engineType ? {fuelType: CAR_FUEL_SCHEMA[car.engineType] || car.engineType} : {}),
@@ -4229,7 +4302,9 @@ function buildCarSchema(car, url, description = '') {
             itemCondition: Number(car.old) === 0
                 ? 'https://schema.org/NewCondition'
                 : 'https://schema.org/UsedCondition',
-            seller: {'@type': 'Organization', name: 'Автосеть.РФ', url: SCHEMA_SITE},
+            dateModified: isoDate(today),
+            priceValidUntil: isoDate(priceValidUntil),
+            seller,
         },
     }
 
@@ -4342,7 +4417,8 @@ async function carAlone(req, res) {
         const displayModel = carData.model
         const carName = `${displayBrand} ${displayModel} ${carData.yearReleased}`
         const {title, description, keywords, whyBuy, whatCheck} = buildCarSeo(carData)
-        const carSchemaJson = buildCarSchema(carData, SCHEMA_SITE + canonicalPath, description)
+        const carDealer = await findCarDealer(carData)
+        const carSchemaJson = buildCarSchema(carData, SCHEMA_SITE + canonicalPath, description, carDealer)
 
         // тип карточки в крошках: клик по крошке открывает каталог в том же срезе
         const crumbAutoType = isNew ? 'new' : 'used'
