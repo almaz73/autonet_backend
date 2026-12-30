@@ -18,7 +18,7 @@ export const LANDING_INITIAL_MIN_CARS = 5
 // ВРЕМЕННО на период наблюдений: разрешаем посадочные с 1 авто, не удаляя гистерезис.
 // Чтобы вернуть прежний механизм, установите ALLOW_SINGLE_CAR_LANDINGS = false —
 // снова заработают CATALOG_ADD_MIN_CARS = 5, CATALOG_REMOVE_MIN_CARS = 3 и стартовые пороги.
-const ALLOW_SINGLE_CAR_LANDINGS = true
+const ALLOW_SINGLE_CAR_LANDINGS = false //true
 const VISIBILITY_ADD_MIN_CARS = ALLOW_SINGLE_CAR_LANDINGS ? 1 : CATALOG_ADD_MIN_CARS
 const VISIBILITY_REMOVE_MIN_CARS = ALLOW_SINGLE_CAR_LANDINGS ? 1 : CATALOG_REMOVE_MIN_CARS
 
