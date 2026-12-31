@@ -128,12 +128,17 @@ const CAR_CARD_SELECT = `
     ac.prop_VIN               as vin,
     ac.images`
 
+const CAR_PHOTO_FALLBACK = '/st/photo/nophoto.webp'
+
 function mapCarCardRow(row, isSmallPhoto) {
     if (!row) return null
     row.description = sanitizeCarDescription(row.description)
-    if (row.images) {
+    const sources = String(row.images || '').split(',').map(url => url.trim()).filter(Boolean)
+    if (sources.length) {
         const typePhoto = isSmallPhoto === 'true' ? '_small.webp' : '_big.webp'
-        row.images = row.images.split(',').map(url => url.trim()).map(el => '/pub_auto/' + el.split('/').pop().split('.')[0] + typePhoto)
+        row.images = sources.map(el => '/pub_auto/' + el.split('/').pop().split('.')[0] + typePhoto)
+    } else {
+        row.images = [CAR_PHOTO_FALLBACK]
     }
     return row
 }
