@@ -1,16 +1,40 @@
-<div class='big'>
+<%
+  const carPhotos = (Array.isArray(carData.images) ? carData.images : [])
+    .filter(src => src && src !== '/st/photo/nophoto.webp')
+  const hasPhotos = carPhotos.length > 0
+  const hasManyPhotos = carPhotos.length > 1
+  const photoClasses = ['big', !hasPhotos ? 'big--empty' : '', hasPhotos && !hasManyPhotos ? 'big--single' : '']
+    .filter(Boolean)
+    .join(' ')
+%>
+<div class='<%= photoClasses %>'>
   <div class='x' onclick='toBig()'><img src='/st/close.webp' loading='lazy' alt=''></div>
   <section class='swiper mySwiper'>
+    <% if (hasPhotos) { %>
     <div class='open_all' onclick='toBig("big")'>На весь экран</div>
+    <% } %>
     <div class='swiper-wrapper' id='auto-swip'>
-      <% if(carData.images && carData.images.length){ %>
-      <img src="<%- carData.images[0] %>" onerror="this.onerror=null;this.src='/st/photo/nophoto.webp'" alt="<%= carName %>, общий вид" loading="eager" fetchpriority="high">
+      <% if (hasPhotos) { %>
+      <img class='big__image' src="<%- carPhotos[0] %>" width='517' height='380' onerror="this.onerror=null;this.src='/st/photo/nophoto.webp'" ondblclick="toBig('big')" alt="<%= carName %>, общий вид" loading="eager" decoding="async" fetchpriority="high">
+      <% } else { %>
+      <img class='big__image big__placeholder' src='/st/photo/nophoto.webp' width='517' height='380' alt="Фото <%= carName %> скоро появятся" loading="eager" decoding="async" fetchpriority="high">
       <% } %>
     </div>
     <div class='swiper-button-next'></div>
     <div class='swiper-button-prev'></div>
     <div class='swiper-pagination'></div>
   </section>
-  <div class='fotos' id='auto-more'></div>
-  <span class='dark-fon' onclick='closeChat()'/>
+  <% if (hasManyPhotos) { %>
+  <div class='fotos' id='auto-more'>
+    <div class='fotos_black' onclick='showMore()'><%= carPhotos.length %> фото</div>
+    <% carPhotos.forEach(function(src, index) { %>
+    <div onClick='showSlide(<%= index %>)'>
+      <img src="<%= src.replace('_big.webp', '_small.webp') %>" alt="<%= carName %>, фото <%= index + 1 %>" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=this.src.replace('_small.webp','_big.webp')">
+    </div>
+    <% }); %>
+  </div>
+  <% } else { %>
+  <div class='fotos' id='auto-more' style='display:none'></div>
+  <% } %>
+  <span class='dark-fon' onclick='closeChat()'></span>
 </div>

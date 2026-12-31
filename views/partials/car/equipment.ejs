@@ -16,16 +16,28 @@
       items.push(current)
       return items.map(item => item.trim()).filter(Boolean)
    } %>
+<% const optionsWord = (count) => {
+      const mod10 = count % 10
+      const mod100 = count % 100
+      if (mod10 === 1 && mod100 !== 11) return 'опция'
+      if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'опции'
+      return 'опций'
+   } %>
 <% const optionsList = splitOptions(carData.configuration) %>
 <% if (carData.description || optionsList.length) { %>
-<div class='main__card-product--accordion' style='margin-bottom: 100px'>
-  <h2><%= carData.description ? 'Доступно' : 'Комплектация' %></h2>
+<div class='main__card-product--accordion'>
+  <h2>
+    <%= carData.description ? 'Доступно' : 'Комплектация' %>
+    <% if (!carData.description && optionsList.length) { %>
+    <span class='complect__count'><%= optionsList.length %> <%= optionsWord(optionsList.length) %></span>
+    <% } %>
+  </h2>
 
-  <div style='padding: 20px 0 0 0' class='complect'>
+  <div class='complect'>
     <% if (carData.description) { %>
       <div id='auto-description' class='complect__text'><%= carData.description %></div>
     <% } else { %>
-      <ul id='auto-equipment'>
+      <ul id='auto-equipment' class='complect__options'>
         <% optionsList.forEach(item => { %><li><%= item %></li><% }) %>
       </ul>
     <% } %>
@@ -34,10 +46,13 @@
 <% } %>
 
 <% if (carData.description && optionsList.length) { %>
-<div class='main__card-product--accordion' id='auto-extra' style='margin-bottom: 100px'>
-  <h2>Комплектация</h2>
+<div class='main__card-product--accordion' id='auto-extra'>
+  <h2>
+    Комплектация
+    <span class='complect__count'><%= optionsList.length %> <%= optionsWord(optionsList.length) %></span>
+  </h2>
 
-  <div style='padding: 20px 0 0 0' class='complect'>
+  <div class='complect'>
     <ul id='auto-extra-list' class='complect__options'>
       <% optionsList.forEach(item => { %><li><%= item %></li><% }) %>
     </ul>

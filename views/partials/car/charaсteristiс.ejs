@@ -1,3 +1,10 @@
+<% const isNewCar = Number(carData.old) === 0 %>
+<% const mileageText = isNewCar ? 'Новый' : (Number(carData.milleage) > 0 ? Number(carData.milleage).toLocaleString('ru-RU') + ' км' : '—') %>
+<div class='car-condition'>
+  <span class='car-condition__badge <%= isNewCar ? 'car-condition__badge--new' : 'car-condition__badge--used' %>'>
+    <%= isNewCar ? 'Новый автомобиль' : 'С пробегом' %>
+  </span>
+</div>
 <<%= headingTag %> class='right__title auto-name'>
   <%- carName %>
 </<%= headingTag %>>
@@ -38,8 +45,8 @@
           <img src='/st/svg/speed-icon.svg' alt='' class='mw-100 d-block'>
         </div>
 
-        <div class='text auto-mill'>
-          <%- carData.milleage %> км
+        <div class='text auto-mill<%= isNewCar ? ' auto-mill--new' : '' %>'>
+          <%- mileageText %>
         </div>
       </div>
       <div class='right__tech--box'>
