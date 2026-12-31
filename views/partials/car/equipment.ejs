@@ -17,6 +17,7 @@
       return items.map(item => item.trim()).filter(Boolean)
    } %>
 <% const optionsList = splitOptions(carData.configuration) %>
+<% if (carData.description || optionsList.length) { %>
 <div class='main__card-product--accordion' style='margin-bottom: 100px'>
   <h2><%= carData.description ? 'Доступно' : 'Комплектация' %></h2>
 
@@ -30,6 +31,7 @@
     <% } %>
   </div>
 </div>
+<% } %>
 
 <% if (carData.description && optionsList.length) { %>
 <div class='main__card-product--accordion' id='auto-extra' style='margin-bottom: 100px'>
