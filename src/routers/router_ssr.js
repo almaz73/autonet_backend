@@ -3411,8 +3411,8 @@ function stockCondition(stats, autoType) {
 // повторяет prepareCars + createNode из src/js/filter, чтобы SSR и клиент давали одинаковую вёрстку
 function buildCarsView(items) {
     return items.map(el => {
-        let images = (el.images || []).map(src => src || '/st/photo/nophoto.webp')
-        if (!images.length) images = ['/st/photo/nophoto.webp']
+        const images = Array.from(Array.isArray(el.images) ? el.images : [], src => src || '/st/photo/nophoto.webp')
+        if (!images.length) images.push('/st/photo/nophoto.webp')
 
         // у нового авто пробега нет — вместо «0 км» пишем «Новый»
         const mileageText = Number(el.old) === 0 ? 'Новый' : formatPrice(el.milleage) + ' км'
